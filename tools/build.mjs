@@ -21,6 +21,7 @@ const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : nu
 const CHECK = argv.includes('--check');
 const DATA = path.resolve(arg('--data') || path.join(REPO, 'shop-data.js'));
 const OUT = path.resolve(arg('--out') || REPO);
+const GR_FILE = path.resolve(arg('--gumroad') || path.join(REPO, 'gumroad-products.json'));
 
 /* ---------- load data ---------- */
 const sandbox = { window: {} };
@@ -31,9 +32,60 @@ const C = D.config;
 const SITE = C.siteUrl.replace(/\/$/, '');
 const MAIN = C.mainUrl.replace(/\/$/, '');
 const LANGS = ['en', 'it'];
-const PRODUCTS = D.products || [];
+const PRODUCTS = mergeProducts();
 
 function fail(m) { console.error('\n✖ ' + m + '\n'); process.exit(1); }
+
+/* ---------- products = Gumroad catalogue (synced) + manual entries, with optional per-product overrides ---------- */
+function mergeProducts() {
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const cut = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…'; };
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const deep = (a, b) => { const o = { ...a }; for (const k of Object.keys(b)) o[k] = isObj(a[k]) && isObj(b[k]) ? deep(a[k], b[k]) : b[k]; return o; };
+  const T = (C.gumroad && C.gumroad.taxonomy) || {};
+  const OV = D.overrides || {};
+  const used = new Set();
+  const generic = { en: 'Digital release by ELDOVANT.', it: 'Uscita digitale di ELDOVANT.' };
+  const kindFb = { 'motion-pictures': { en: 'Motion Pictures', it: 'Motion Pictures' }, music: { en: 'Music', it: 'Musica' }, other: { en: 'Digital release', it: 'Uscita digitale' } };
+  const bi = (f) => Object.fromEntries(LANGS.map(l => [l, f(l)]));
+  let synced = [];
+  if (fs.existsSync(GR_FILE)) {
+    let j; try { j = JSON.parse(fs.readFileSync(GR_FILE, 'utf8')); } catch (e) { fail('gumroad-products.json is not valid JSON (' + e.message + ')'); }
+    synced = (j.products || []).map((g) => {
+      const key = OV[g.permalink] ? g.permalink : (OV[g.id] ? g.id : null);
+      const ov = key ? OV[key] : null; if (key) used.add(key);
+      if (ov && ov.hidden) return null;
+      const tags = (g.tags || []).map(norm);
+      const has = (list) => (list || []).some(t => tags.includes(norm(t)));
+      let pillar = T.defaultPillar || 'other';
+      for (const [k, list] of Object.entries(T.pillars || {})) if (has(list)) { pillar = k; break; }
+      const kd = (T.kinds || []).find(k => has(k.tags));
+      const kind = kd ? { en: kd.en, it: kd.it } : (kindFb[pillar] || kindFb.other);
+      const dsc = (l) => (g.description && g.description[l]) || {};
+      const first = (l) => (dsc(l).paragraphs || [])[0] || '';
+      const tagline = bi(l => first(l) ? (first(l).length <= 160 ? first(l) : cut(first(l), 140)) : generic[l]);
+      const overview = bi(l => { const ps = dsc(l).paragraphs || []; if (!ps.length) return [generic[l]]; return ps[0].length <= 160 && ps.length > 1 ? ps.slice(1) : ps; });
+      const bullets = bi(l => dsc(l).bullets || []);
+      const hasInc = LANGS.some(l => bullets[l].length);
+      const p = {
+        id: g.id, source: 'gumroad', permalink: g.permalink, slug: { en: g.id, it: g.id }, pillar, kind,
+        status: g.soldOut ? 'soldout' : 'available',
+        title: { en: g.name, it: g.name }, tagline, overview,
+        cover: g.image
+          ? { src: g.image.src, width: g.image.width, height: g.image.height, alt: bi(l => (l === 'it' ? 'Copertina — ' : 'Cover — ') + g.name) }
+          : { src: 'assets/products/placeholder-cover.svg', width: 1200, height: 1200, alt: bi(l => (l === 'it' ? 'Copertina — ' : 'Cover — ') + g.name) },
+        price: { amount: g.price.amount, currency: g.price.currency },
+        pwyw: !!g.price.pwyw,
+        gumroad: { url: g.url, variantTitle: g.variantTitle || '', variants: (g.variants || []).map(v => ({ value: v.name, label: { en: v.name, it: v.name }, delta: v.priceDelta || 0 })) },
+        ...(hasInc ? { includes: bullets } : {}),
+        ...((g.details || []).length ? { details: g.details.map(d => ({ k: { en: d.k, it: d.k }, v: { en: d.v, it: d.v } })) } : {})
+      };
+      return ov ? deep(p, Object.fromEntries(Object.entries(ov).filter(([k]) => k !== 'hidden'))) : p;
+    }).filter(Boolean);
+  }
+  Object.keys(OV).forEach(k => { if (!used.has(k) && !(D.products || []).some(p => p.id === k)) console.warn(`! overrides["${k}"] matches no Gumroad product (check the permalink).`); });
+  return [...synced, ...(D.products || [])];
+}
 
 /* ---------- validation ---------- */
 (function validate() {
@@ -50,8 +102,8 @@ function fail(m) { console.error('\n✖ ' + m + '\n'); process.exit(1); }
       if (!s || !/^[a-z0-9-]+$/.test(s)) errs.push(`${w}: slug.${l} must be lowercase letters, digits, hyphens`);
       else { if (slugs[l].has(s)) errs.push(`${w}: duplicate slug.${l} "${s}"`); slugs[l].add(s); }
     });
-    if (!['motion-pictures', 'music'].includes(p.pillar)) errs.push(`${w}: pillar must be 'motion-pictures' or 'music'`);
-    if (!['available', 'soon', 'unavailable'].includes(p.status)) errs.push(`${w}: status must be available | soon | unavailable`);
+    if (!['motion-pictures', 'music', 'other'].includes(p.pillar)) errs.push(`${w}: pillar must be 'motion-pictures', 'music' or 'other'`);
+    if (!['available', 'soon', 'unavailable', 'soldout'].includes(p.status)) errs.push(`${w}: status must be available | soon | unavailable | soldout`);
     bi(p.title, w + '.title'); bi(p.kind, w + '.kind'); bi(p.tagline, w + '.tagline');
     LANGS.forEach(l => { if (!p.overview || !Array.isArray(p.overview[l]) || !p.overview[l].length) errs.push(`${w}: overview.${l} needs at least one paragraph`); });
     if (!p.cover || !p.cover.src) errs.push(`${w}: cover.src missing`);
@@ -88,7 +140,8 @@ const S = {
     loc: 'en_US', htmlLang: 'en',
     skip: 'Skip to content', brandAria: 'ELDOVANT Shop — home', shop: 'Shop', backShort: 'eldovant.com', backLong: 'Back to eldovant.com',
     menu: 'Menu', close: 'Close', menuAria: 'Shop menu', themeBtn: 'Switch to light mode', langAria: 'Passa alla versione italiana', langLabel: 'IT',
-    nav: { home: 'Shop', products: 'Releases', delivery: 'Delivery & support' },
+    nav: { home: 'Shop', products: 'Releases', cart: 'Cart', delivery: 'Delivery & support' },
+    cartBtn: 'Open cart', from: 'From',
     navHint: { home: 'Home of the shop', main: 'Main site' },
     menuMain: 'The main site', menuSide: 'On eldovant.com',
     mainLinks: { home: 'ELDOVANT', productions: 'Productions', studio: 'The Studio', contact: 'Contact' },
@@ -99,8 +152,8 @@ const S = {
     top: 'Return to the top',
     hero: { eyebrow: 'ELDOVANT — Shop', title: ['Original work,', 'released.'], sub: 'Digital releases of ELDOVANT’s original motion pictures and music.', explore: 'Explore the releases', main: 'See what’s in production', delivery: 'How delivery works' },
     screen: { line: 'The first release will appear here.', small: 'No releases yet' },
-    pillars: { 'motion-pictures': 'Motion Pictures', music: 'Music' },
-    pillarChip: { 'motion-pictures': 'Motion Pictures', music: 'Music' },
+    pillars: { 'motion-pictures': 'Motion Pictures', music: 'Music', other: 'More' },
+    pillarChip: { 'motion-pictures': 'Motion Pictures', music: 'Music', other: 'More' },
     open: {
       h2: 'The shop is open. The first release is not yet.', lead: 'When ELDOVANT releases something, it will have its own page here: what it is, what is included, the format, and a clear way to purchase.',
       rows: [
@@ -113,26 +166,35 @@ const S = {
     featured: 'Featured release', releases: 'Releases', moreReleases: 'More releases', allReleases: 'All releases', viewDetails: 'View details', purchase: 'Purchase',
     all: 'All', search: 'Search releases', noResTitle: 'Nothing matches.', noResText: 'Try another word, or show every release.', showAll: 'Show all',
     countOne: '1 release', countMany: (n) => n + ' releases',
-    status: { available: 'Available', soon: 'Coming soon', unavailable: 'Unavailable' },
+    status: { available: 'Available', soon: 'Coming soon', unavailable: 'Unavailable', soldout: 'Sold out' },
+    tl: { sort: 'Sort', featured: 'Featured', priceAsc: 'Price: low to high', priceDesc: 'Price: high to low', az: 'A–Z', avail: 'Available only' },
     pd: {
       overview: 'Overview', preview: 'Preview', includes: 'What’s included', details: 'Format & technical details', purchase: 'Purchase', credits: 'Credits', related: 'Related',
       releaseDate: 'Release date', crumbHome: 'Shop', crumbList: 'Releases', production: 'See the production on eldovant.com', others: 'Other releases',
       note: (prov) => 'Digital release. You complete payment on the checkout page' + (prov ? ' by ' + prov : '') + '.',
       soon: 'This release is not available to purchase yet.', unavailable: 'This release is currently unavailable.', unavailableText: 'Browse the other releases, or write to us if you were looking for something specific.',
       browse: 'Browse the releases', deliveryLink: 'Delivery & support', previewAudio: 'Audio preview', previewVideo: 'Video preview', checkoutAria: (t) => 'Purchase ' + t,
-      noteGumroad: 'Digital release. You review your order here, then pay in a secure Gumroad window.'
+      noteGumroad: 'Digital release. You review your order here, then pay in a secure Gumroad window.',
+      add: 'Add to cart', buy: 'Buy now', version: 'Version', soldout: 'This release is sold out.', pwyw: 'You choose the price in the payment window.'
     },
+    cart: {
+      crumb: 'Cart', h1: 'Your cart', summary: 'Order summary', totalNote: 'Taxes, if any, and the final amount are confirmed on the payment screen.',
+      cta: 'Review order', continue: 'Continue shopping', emptyH: 'Your cart is empty.', emptyP: 'Choose a release and it will wait here until you are ready to pay.', browse: 'Browse the releases',
+      noscript: 'The cart needs JavaScript. You can still buy a release directly from its page.', title: 'ELDOVANT Shop — Cart', desc: 'Your ELDOVANT cart.', itemsH: 'Releases in your cart'
+    },
+    drawer: { title: 'Your cart', close: 'Close', empty: 'Your cart is empty.', checkout: 'Review order', view: 'View cart', browse: 'Browse the releases' },
     co: {
-      crumb: 'Checkout', eyebrow: 'Checkout', h1: 'Review and pay', title: (t) => `Checkout — ${t} — ELDOVANT Shop`, desc: 'Review your order and continue to secure payment.',
-      summary: 'Your order', total: 'Total', totalNote: 'The final amount is confirmed on the payment screen.', variant: 'Version', included: 'Included', digital: 'Digital release',
+      crumb: 'Checkout', eyebrow: 'Checkout', h1: 'Review and pay', title: 'ELDOVANT Shop — Checkout', desc: 'Review your order and continue to secure payment.',
+      summary: 'Your order', total: 'Total', totalNote: 'Taxes, if any, and the final amount are confirmed on the payment screen.', edit: 'Edit cart', digital: 'Digital release',
       steps: ['Review', 'Payment', 'Access'],
-      review: { h: 'Before you pay', p: 'Payment is completed in a secure Gumroad window that opens over this page. ELDOVANT never sees or stores your card details.', mail: 'You will enter your email address once, in the payment window.', cta: 'Continue to payment', third: 'Gumroad’s payment window is loaded only when you continue.', back: 'Back to the release' },
+      review: { h: 'Before you pay', p: 'Payment is completed in a secure Gumroad window that opens over this page. ELDOVANT never sees or stores your card details.', mail: 'You will enter your email address in the payment window: your files and receipt are sent there.', cta: 'Continue to payment', ctaNext: 'Pay for the next release', third: 'Gumroad’s payment window is loaded only when you continue.', back: 'Back to the cart', multi: 'Each release is paid in its own secure window, one after another. Your cart remembers where you are.', multiCur: 'Your cart holds more than one currency, so totals are shown per currency.', next: 'Next: {t}', progress: 'Payment {i} of {n}' },
       opening: { h: 'Opening secure payment…', p: 'One moment. Gumroad’s window opens over this page.' },
-      paying: { h: 'Payment is open', p: 'Complete it in the window above. You can come back here at any time.', done: 'I’ve completed my purchase', cancel: 'Back to review' },
+      paying: { h: 'Payment is open', p: 'Complete it in the window above. When you are done, come back here.', done: 'I’ve completed this payment', doneLast: 'I’ve completed my purchase', cancel: 'Back to review' },
       blocked: { h: 'Payment could not be opened here', p: 'A browser extension or network setting may be blocking it. You can continue on Gumroad’s own checkout page instead — nothing has been charged.', cta: 'Continue on Gumroad', retry: 'Try again' },
       slow: { h: 'This is taking longer than expected', p: 'The payment window has not opened yet. You can wait, try again, or continue on Gumroad’s own checkout page.' },
       offline: { h: 'You appear to be offline', p: 'Reconnect and try again — nothing has been charged.', retry: 'Try again' },
-      noscript: 'Payment needs JavaScript. You can continue directly on Gumroad:'
+      empty: { h: 'There is nothing to pay yet.', p: 'Your cart is empty. Choose a release first.', cta: 'Browse the releases' },
+      noscript: 'Payment needs JavaScript. You can buy a release directly from its page.'
     },
     dl: {
       h1: 'Delivery & support', h1Order: 'Your order',
@@ -153,7 +215,7 @@ const S = {
       ],
       refundWith: 'The refund policy is published here: {refund}. For anything else, write to {support}.',
       refundWithout: 'For any question about a purchase, write to {support}.',
-      write: 'Write to support', browse: 'Browse the releases', privacyLink: 'the Privacy Policy'
+      write: 'Write to support', browse: 'Browse the releases', privacyLink: 'the Privacy Policy', yourItems: 'What you purchased', yourItemsNote: 'This is the summary of the order you completed on this device. Your receipt and files come from Gumroad, to the email you used.', continue: 'Continue exploring'
     },
     meta: {
       homeTitle: 'ELDOVANT Shop — Digital releases of original motion pictures & music', homeDesc: 'The official ELDOVANT shop: digital releases of original motion pictures and music.',
@@ -162,13 +224,21 @@ const S = {
       orderTitle: 'ELDOVANT Shop — Your order', orderDesc: 'What happens after your purchase.'
     },
     e404: { code: '404', h1: 'This page is not in the catalogue.', p: 'The release may have been removed, or the address may be wrong.', a: 'Browse the releases', b: 'Back to eldovant.com' },
-    state: { h: 'Order status' }
+    state: { h: 'Order status' },
+    js: {
+      added: '“{t}” added to your cart.', already: '“{t}” is already in your cart.', removed: '“{t}” removed.', undo: 'Undo', remove: 'Remove', removeAria: 'Remove “{t}” from your cart',
+      items1: '1 item', itemsN: '{n} items', subtotal: 'Subtotal', total: 'Total', from: 'From {p}', soldout: 'Sold out', unavailable: 'No longer available',
+      dropped: 'Some releases are no longer available and were taken out of your cart.', loadFail: 'The catalogue could not be loaded. Check your connection and reload the page.',
+      version: 'Version', done: 'Completed', pwyw: 'You choose the price in the payment window.', results1: '1 release', resultsN: '{n} releases', cartAria: 'Cart, {n} in your cart',
+      fromWord: 'From', viewCart: 'View cart', digital: 'Digital release', orderNone: 'Your receipt and access details are in the email Gumroad sent after payment.'
+    }
   },
   it: {
     loc: 'it_IT', htmlLang: 'it',
     skip: 'Vai al contenuto', brandAria: 'ELDOVANT Shop — home', shop: 'Shop', backShort: 'eldovant.com', backLong: 'Torna a eldovant.com',
     menu: 'Menu', close: 'Chiudi', menuAria: 'Menu dello shop', themeBtn: 'Passa alla modalità chiara', langAria: 'Switch to the English version', langLabel: 'EN',
-    nav: { home: 'Shop', products: 'Uscite', delivery: 'Consegna e assistenza' },
+    nav: { home: 'Shop', products: 'Uscite', cart: 'Carrello', delivery: 'Consegna e assistenza' },
+    cartBtn: 'Apri il carrello', from: 'Da',
     navHint: { home: 'Home dello shop', main: 'Sito principale' },
     menuMain: 'Il sito principale', menuSide: 'Su eldovant.com',
     mainLinks: { home: 'ELDOVANT', productions: 'Produzioni', studio: 'Lo Studio', contact: 'Contatti' },
@@ -179,8 +249,8 @@ const S = {
     top: 'Torna in alto',
     hero: { eyebrow: 'ELDOVANT — Shop', title: ['Opere originali,', 'pubblicate.'], sub: 'Uscite digitali delle opere cinematografiche e musicali originali di ELDOVANT.', explore: 'Esplora le uscite', main: 'Cosa c’è in produzione', delivery: 'Come funziona la consegna' },
     screen: { line: 'La prima uscita apparirà qui.', small: 'Ancora nessuna uscita' },
-    pillars: { 'motion-pictures': 'Motion Pictures', music: 'Musica' },
-    pillarChip: { 'motion-pictures': 'Cinema', music: 'Musica' },
+    pillars: { 'motion-pictures': 'Motion Pictures', music: 'Musica', other: 'Altro' },
+    pillarChip: { 'motion-pictures': 'Cinema', music: 'Musica', other: 'Altro' },
     open: {
       h2: 'Lo shop è aperto. La prima uscita non ancora.', lead: 'Quando ELDOVANT pubblicherà qualcosa, avrà qui una pagina tutta sua: cos’è, cosa include, il formato e un modo chiaro per acquistarlo.',
       rows: [
@@ -193,26 +263,35 @@ const S = {
     featured: 'Uscita in evidenza', releases: 'Uscite', moreReleases: 'Altre uscite', allReleases: 'Tutte le uscite', viewDetails: 'Vedi i dettagli', purchase: 'Acquista',
     all: 'Tutte', search: 'Cerca tra le uscite', noResTitle: 'Nessun risultato.', noResText: 'Prova un’altra parola, oppure mostra tutte le uscite.', showAll: 'Mostra tutto',
     countOne: '1 uscita', countMany: (n) => n + ' uscite',
-    status: { available: 'Disponibile', soon: 'In arrivo', unavailable: 'Non disponibile' },
+    status: { available: 'Disponibile', soon: 'In arrivo', unavailable: 'Non disponibile', soldout: 'Esaurito' },
+    tl: { sort: 'Ordina', featured: 'In evidenza', priceAsc: 'Prezzo: dal più basso', priceDesc: 'Prezzo: dal più alto', az: 'A–Z', avail: 'Solo disponibili' },
     pd: {
       overview: 'Panoramica', preview: 'Anteprima', includes: 'Cosa include', details: 'Formato e dettagli tecnici', purchase: 'Acquisto', credits: 'Crediti', related: 'Correlati',
       releaseDate: 'Data di uscita', crumbHome: 'Shop', crumbList: 'Uscite', production: 'Vedi la produzione su eldovant.com', others: 'Altre uscite',
       note: (prov) => 'Uscita digitale. Completi il pagamento sulla pagina di checkout' + (prov ? ' di ' + prov : '') + '.',
       soon: 'Questa uscita non è ancora disponibile per l’acquisto.', unavailable: 'Questa uscita al momento non è disponibile.', unavailableText: 'Sfoglia le altre uscite, oppure scrivici se cercavi qualcosa di preciso.',
       browse: 'Sfoglia le uscite', deliveryLink: 'Consegna e assistenza', previewAudio: 'Anteprima audio', previewVideo: 'Anteprima video', checkoutAria: (t) => 'Acquista ' + t,
-      noteGumroad: 'Uscita digitale. Controlli l’ordine qui, poi paghi in una finestra sicura di Gumroad.'
+      noteGumroad: 'Uscita digitale. Controlli l’ordine qui, poi paghi in una finestra sicura di Gumroad.',
+      add: 'Aggiungi al carrello', buy: 'Acquista ora', version: 'Versione', soldout: 'Questa uscita è esaurita.', pwyw: 'Scegli il prezzo nella finestra di pagamento.'
     },
+    cart: {
+      crumb: 'Carrello', h1: 'Il tuo carrello', summary: 'Riepilogo', totalNote: 'Eventuali imposte e l’importo finale sono confermati nella schermata di pagamento.',
+      cta: 'Controlla l’ordine', continue: 'Continua a sfogliare', emptyH: 'Il carrello è vuoto.', emptyP: 'Scegli un’uscita: resterà qui finché non sarai pronto a pagare.', browse: 'Sfoglia le uscite',
+      noscript: 'Il carrello richiede JavaScript. Puoi comunque acquistare un’uscita direttamente dalla sua pagina.', title: 'ELDOVANT Shop — Carrello', desc: 'Il tuo carrello ELDOVANT.', itemsH: 'Uscite nel carrello'
+    },
+    drawer: { title: 'Il tuo carrello', close: 'Chiudi', empty: 'Il carrello è vuoto.', checkout: 'Controlla l’ordine', view: 'Vai al carrello', browse: 'Sfoglia le uscite' },
     co: {
-      crumb: 'Pagamento', eyebrow: 'Pagamento', h1: 'Controlla e paga', title: (t) => `Pagamento — ${t} — ELDOVANT Shop`, desc: 'Controlla l’ordine e prosegui verso il pagamento sicuro.',
-      summary: 'Il tuo ordine', total: 'Totale', totalNote: 'L’importo finale è confermato nella schermata di pagamento.', variant: 'Versione', included: 'Incluso', digital: 'Uscita digitale',
+      crumb: 'Pagamento', eyebrow: 'Pagamento', h1: 'Controlla e paga', title: 'ELDOVANT Shop — Pagamento', desc: 'Controlla l’ordine e prosegui verso il pagamento sicuro.',
+      summary: 'Il tuo ordine', total: 'Totale', totalNote: 'Eventuali imposte e l’importo finale sono confermati nella schermata di pagamento.', edit: 'Modifica il carrello', digital: 'Uscita digitale',
       steps: ['Riepilogo', 'Pagamento', 'Accesso'],
-      review: { h: 'Prima di pagare', p: 'Il pagamento si completa in una finestra sicura di Gumroad che si apre sopra questa pagina. ELDOVANT non vede né conserva i dati della tua carta.', mail: 'Inserirai il tuo indirizzo email una sola volta, nella finestra di pagamento.', cta: 'Continua al pagamento', third: 'La finestra di pagamento di Gumroad viene caricata solo quando prosegui.', back: 'Torna all’uscita' },
+      review: { h: 'Prima di pagare', p: 'Il pagamento si completa in una finestra sicura di Gumroad che si apre sopra questa pagina. ELDOVANT non vede né conserva i dati della tua carta.', mail: 'Inserirai il tuo indirizzo email nella finestra di pagamento: file e ricevuta arrivano lì.', cta: 'Continua al pagamento', ctaNext: 'Paga l’uscita successiva', third: 'La finestra di pagamento di Gumroad viene caricata solo quando prosegui.', back: 'Torna al carrello', multi: 'Ogni uscita si paga nella sua finestra sicura, una dopo l’altra. Il carrello ricorda a che punto sei.', multiCur: 'Il carrello contiene più valute: i totali sono mostrati per valuta.', next: 'Prossima: {t}', progress: 'Pagamento {i} di {n}' },
       opening: { h: 'Apertura del pagamento sicuro…', p: 'Un attimo. La finestra di Gumroad si apre sopra questa pagina.' },
-      paying: { h: 'Il pagamento è aperto', p: 'Completalo nella finestra qui sopra. Puoi tornare qui in qualsiasi momento.', done: 'Ho completato l’acquisto', cancel: 'Torna al riepilogo' },
+      paying: { h: 'Il pagamento è aperto', p: 'Completalo nella finestra qui sopra. Quando hai finito, torna qui.', done: 'Ho completato questo pagamento', doneLast: 'Ho completato l’acquisto', cancel: 'Torna al riepilogo' },
       blocked: { h: 'Impossibile aprire il pagamento qui', p: 'Un’estensione del browser o un’impostazione di rete potrebbe bloccarlo. Puoi proseguire sulla pagina di pagamento di Gumroad — non è stato addebitato nulla.', cta: 'Continua su Gumroad', retry: 'Riprova' },
       slow: { h: 'Ci sta mettendo più del previsto', p: 'La finestra di pagamento non si è ancora aperta. Puoi attendere, riprovare o proseguire sulla pagina di pagamento di Gumroad.' },
       offline: { h: 'Sembra che tu sia offline', p: 'Riconnettiti e riprova — non è stato addebitato nulla.', retry: 'Riprova' },
-      noscript: 'Il pagamento richiede JavaScript. Puoi proseguire direttamente su Gumroad:'
+      empty: { h: 'Non c’è ancora nulla da pagare.', p: 'Il carrello è vuoto. Scegli prima un’uscita.', cta: 'Sfoglia le uscite' },
+      noscript: 'Il pagamento richiede JavaScript. Puoi acquistare un’uscita direttamente dalla sua pagina.'
     },
     dl: {
       h1: 'Consegna e assistenza', h1Order: 'Il tuo ordine',
@@ -233,7 +312,7 @@ const S = {
       ],
       refundWith: 'La politica di rimborso è pubblicata qui: {refund}. Per tutto il resto, scrivi a {support}.',
       refundWithout: 'Per qualsiasi domanda su un acquisto, scrivi a {support}.',
-      write: 'Scrivi all’assistenza', browse: 'Sfoglia le uscite', privacyLink: 'Informativa privacy'
+      write: 'Scrivi all’assistenza', browse: 'Sfoglia le uscite', privacyLink: 'Informativa privacy', yourItems: 'Cosa hai acquistato', yourItemsNote: 'È il riepilogo dell’ordine che hai completato su questo dispositivo. Ricevuta e file arrivano da Gumroad, all’email che hai usato.', continue: 'Continua a esplorare'
     },
     meta: {
       homeTitle: 'ELDOVANT Shop — Uscite digitali di film e musica originali', homeDesc: 'Lo shop ufficiale ELDOVANT: uscite digitali di opere cinematografiche e musicali originali.',
@@ -242,12 +321,19 @@ const S = {
       orderTitle: 'ELDOVANT Shop — Il tuo ordine', orderDesc: 'Cosa succede dopo il tuo acquisto.'
     },
     e404: { code: '404', h1: 'Questa pagina non è nel catalogo.', p: 'L’uscita potrebbe essere stata rimossa, oppure l’indirizzo non è corretto.', a: 'Sfoglia le uscite', b: 'Torna a eldovant.com' },
-    state: { h: 'Stato dell’ordine' }
+    state: { h: 'Stato dell’ordine' },
+    js: {
+      added: '«{t}» aggiunto al carrello.', already: '«{t}» è già nel carrello.', removed: '«{t}» rimosso.', undo: 'Annulla', remove: 'Rimuovi', removeAria: 'Rimuovi «{t}» dal carrello',
+      items1: '1 articolo', itemsN: '{n} articoli', subtotal: 'Subtotale', total: 'Totale', from: 'Da {p}', soldout: 'Esaurito', unavailable: 'Non più disponibile',
+      dropped: 'Alcune uscite non sono più disponibili e sono state tolte dal carrello.', loadFail: 'Impossibile caricare il catalogo. Controlla la connessione e ricarica la pagina.',
+      version: 'Versione', done: 'Completato', pwyw: 'Scegli il prezzo nella finestra di pagamento.', results1: '1 uscita', resultsN: '{n} uscite', cartAria: 'Carrello, {n} nel carrello',
+      fromWord: 'Da', viewCart: 'Vai al carrello', digital: 'Uscita digitale', orderNone: 'Ricevuta e dettagli di accesso sono nell’email che Gumroad ha inviato dopo il pagamento.'
+    }
   }
 };
 
 /* ---------- URLs ---------- */
-const SEG = { products: { en: 'products', it: 'prodotti' }, delivery: { en: 'delivery', it: 'consegna' }, order: { en: 'order', it: 'ordine' }, checkout: { en: 'checkout', it: 'pagamento' } };
+const SEG = { products: { en: 'products', it: 'prodotti' }, cart: { en: 'cart', it: 'carrello' }, delivery: { en: 'delivery', it: 'consegna' }, order: { en: 'order', it: 'ordine' }, checkout: { en: 'checkout', it: 'pagamento' } };
 const MAINP = {
   home: { en: '/en/', it: '/it/' }, productions: { en: '/en/productions/', it: '/it/produzioni/' }, studio: { en: '/en/studio/', it: '/it/studio/' },
   contact: { en: '/en/contact/', it: '/it/contatti/' }, privacy: { en: '/en/privacy-policy/', it: '/it/informativa-privacy/' },
@@ -260,7 +346,8 @@ const U = {
   product: (p, l) => `/${l}/${SEG.products[l]}/${p.slug[l]}/`,
   delivery: (l) => `/${l}/${SEG.delivery[l]}/`,
   order: (l) => `/${l}/${SEG.order[l]}/`,
-  checkout: (p, l) => `/${l}/${SEG.checkout[l]}/${p.slug[l]}/`
+  cart: (l) => `/${l}/${SEG.cart[l]}/`,
+  checkout: (l) => `/${l}/${SEG.checkout[l]}/`
 };
 const abs = (p) => SITE + p;
 
@@ -268,7 +355,17 @@ const abs = (p) => SITE + p;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const jsonLd = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
 const trunc = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…'; };
-const money = (p, l) => new Intl.NumberFormat(l === 'it' ? 'it-IT' : 'en-GB', { style: 'currency', currency: p.price.currency || C.currency }).format(p.price.amount);
+const moneyAmt = (p, l, amt) => new Intl.NumberFormat(l === 'it' ? 'it-IT' : 'en-GB', { style: 'currency', currency: p.price.currency || C.currency }).format(amt);
+const money = (p, l) => moneyAmt(p, l, p.price.amount);
+const variantsOf = (p) => (p.gumroad && p.gumroad.variants) || [];
+/* shown price: with versions of different prices a catalogue tile says "From"; a product page shows the selected (first) version's exact price */
+const priceInfo = (p, first) => {
+  const ds = variantsOf(p).map(v => v.delta || 0);
+  if (first) return { amount: p.price.amount + (ds[0] || 0), from: !!p.pwyw };
+  return { amount: p.price.amount + (ds.length ? Math.min(...ds) : 0), from: !!p.pwyw || (ds.length > 0 && Math.max(...ds) !== Math.min(...ds)) };
+};
+const priceHtml = (p, l, first) => { const pr = priceInfo(p, first); return `<span class="price" data-price data-base="${p.price.amount}" data-cur="${esc(p.price.currency || C.currency)}"${p.pwyw ? ' data-pwyw="1"' : ''}>${pr.from ? `<small class="from">${esc(S[l].from)}</small> ` : ''}${esc(moneyAmt(p, l, pr.amount))}</span>`; };
+const directUrl = (p) => { const u = new URL(p.gumroad.url); u.searchParams.set('wanted', 'true'); const v = variantsOf(p)[0]; if (v) u.searchParams.set('variant', v.value); return u.toString(); };
 const dateFmt = (iso, l) => { try { return new Intl.DateTimeFormat(l === 'it' ? 'it-IT' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(iso + 'T00:00:00Z')); } catch { return iso; } };
 const write = (rel, content) => { const f = path.join(OUT, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
 const featured = PRODUCTS.find(p => p.featured) || PRODUCTS.find(p => p.status === 'available') || PRODUCTS[0] || null;
@@ -303,6 +400,7 @@ function headerHtml(l, st, always) {
   <div class="hdr-mid"><span class="where">${esc(st.shop)}</span><a class="back" href="${mainUrl('home', l)}"><span aria-hidden="true">←</span> ${esc(st.backShort)}</a></div>
   <div class="hdr-ctl">
     <button class="ibtn" id="btnTheme" type="button" aria-label="${esc(st.themeBtn)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+    <a class="ibtn cartbtn" id="btnCart" href="${U.cart(l)}" aria-label="${esc(st.cartBtn)}" data-aria="${esc(st.cartBtn)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span class="cart-n" id="cartN" hidden>0</span></a>
     <span class="lswitch"><a id="btnLang" href="__ALT__" aria-label="${esc(st.langAria)}" hreflang="${alt}" lang="${alt}" rel="alternate">${st.langLabel}</a></span>
     <button class="mbtn" id="btnMenu" type="button" aria-haspopup="dialog" aria-controls="menu">${esc(st.menu)}<i aria-hidden="true"></i></button>
   </div>
@@ -322,6 +420,7 @@ function menuHtml(l, st, key) {
       <nav aria-label="${esc(st.shop)}"><ul class="menu-main">
         <li><a href="${U.home(l)}"${cur('home')}>${esc(st.nav.home)}</a></li>
         <li><a href="${U.list(l)}"${cur('list')}>${esc(st.nav.products)}</a></li>
+        <li><a href="${U.cart(l)}"${cur('cart')}>${esc(st.nav.cart)}</a></li>
         <li><a href="${U.delivery(l)}"${cur('delivery')}>${esc(st.nav.delivery)}</a></li>
         <li><a href="${mainUrl('home', l)}">${esc(st.backShort)} <small>${esc(st.navHint.main)} ↗</small></a></li>
       </ul></nav>
@@ -331,6 +430,24 @@ function menuHtml(l, st, key) {
       </nav>
     </div>
     <div class="menu-foot"><span>${esc(st.descriptor)}</span><span><a href="${mainUrl('privacy', l)}">${esc(st.privacy)}</a><a href="${mainUrl('terms', l)}">${esc(st.terms)}</a></span></div>
+  </div>
+</dialog>`;
+}
+
+function drawerHtml(l, st) {
+  const d = st.drawer;
+  return `<dialog class="drawer" id="cartDrawer" aria-label="${esc(d.title)}">
+  <div class="drawer-in">
+    <div class="drawer-top"><h2 class="display">${esc(d.title)}</h2><button class="mbtn" id="drawerClose" type="button">${esc(d.close)}<i aria-hidden="true"></i></button></div>
+    <div class="drawer-body">
+      <ul class="lines" id="drawerLines"></ul>
+      <div class="drawer-empty" id="drawerEmpty"><p>${esc(d.empty)}</p><p><a class="tlink" href="${U.list(l)}">${esc(d.browse)}</a></p></div>
+    </div>
+    <div class="drawer-foot" id="drawerFoot" hidden>
+      <dl class="sum-rows" id="drawerTotals"></dl>
+      <a class="cta solid" href="${U.checkout(l)}" id="drawerGo"><span>${esc(d.checkout)}</span>${arrow}</a>
+      <a class="tlink" href="${U.cart(l)}">${esc(d.view)}</a>
+    </div>
   </div>
 </dialog>`;
 }
@@ -391,15 +508,17 @@ ${seo}
 ${HEAD_SCRIPT(home)}
 <link rel="stylesheet" href="/shop.css">
 </head>
-<body>
+<body data-page="${esc(key)}">
 <a class="skip" href="#main">${esc(st.skip)}</a>
 ${headerHtml(l, st, !home).replace('__ALT__', altHref)}
 ${menuHtml(l, st, key)}
+${drawerHtml(l, st)}
 <main id="main"${o.mainAttrs || ''}>
 ${body}
 </main>
 ${o.afterMain || ''}
 ${footerHtml(l, st)}
+<script type="application/json" id="eld-i18n">${JSON.stringify(st.js).replace(/</g, '\\u003c')}</script>
 <script src="/shop.js" defer></script>
 </body>
 </html>
@@ -420,31 +539,41 @@ const artImg = (p, l, { eager = false, sizes } = {}) => `<img src="/${esc(p.cove
 function tile(p, l, i) {
   const st = S[l];
   const search = [p.title[l], p.tagline[l], p.kind[l], st.pillars[p.pillar]].join(' ');
-  return `<article class="pc rise" data-id="${esc(p.id)}" data-pillar="${p.pillar}" data-search="${esc(search)}" style="--d:${(i % 3) * 0.08}s">
+  const pr = p.price ? priceInfo(p, false) : null;
+  const canAdd = p.status === 'available' && p.gumroad && !variantsOf(p).length;
+  return `<article class="pc rise" data-id="${esc(p.id)}" data-pillar="${p.pillar}" data-status="${p.status}" data-order="${i}" data-price="${pr ? pr.amount : ''}" data-title="${esc(p.title[l])}" data-search="${esc(search)}" style="--d:${(i % 3) * 0.08}s">
   <a class="pc-art" href="${U.product(p, l)}" tabindex="-1" aria-hidden="true">${artImg(p, l)}</a>
-  <div class="pc-no"><span>${String(i + 1).padStart(2, '0')} · ${esc(p.kind[l])}</span><span>${esc(st.pillars[p.pillar])}</span></div>
+  <div class="pc-no"><span>${esc(p.kind[l])}</span><span>${esc(st.pillars[p.pillar])}</span></div>
   <h3><a href="${U.product(p, l)}">${esc(p.title[l])}</a></h3>
   <p class="pc-tag">${esc(p.tagline[l])}</p>
-  <div class="pc-foot">${p.status === 'available' && p.price ? `<span class="price">${esc(money(p, l))}</span>` : `<span></span>`}<span class="pill" data-status="${p.status}">${esc(st.status[p.status])}</span></div>
+  <div class="pc-foot">${p.status === 'available' && p.price ? priceHtml(p, l, false) : `<span></span>`}<span class="pill" data-status="${p.status}">${esc(st.status[p.status])}</span></div>
+  ${canAdd ? `<button class="pc-add" type="button" data-add="${esc(p.id)}" aria-label="${esc(st.pd.add + ' — ' + p.title[l])}"><span aria-hidden="true">+</span><span data-l>${esc(st.pd.add)}</span></button>` : ''}
 </article>`;
 }
 
 function toolsHtml(l, list) {
-  const st = S[l];
-  const showFilters = list.length >= C.thresholds.filters && new Set(list.map(p => p.pillar)).size > 1;
-  const showSearch = list.length >= C.thresholds.search;
-  if (!showFilters && !showSearch) return '';
+  const st = S[l], T = C.thresholds;
   const pillars = [...new Set(list.map(p => p.pillar))];
+  const showFilters = list.length >= T.filters && pillars.length > 1;
+  const showSearch = list.length >= T.search;
+  const showSort = list.length >= (T.sort ?? 3);
+  const showAvail = showSort && list.some(p => p.status !== 'available') && list.some(p => p.status === 'available');
+  if (!showFilters && !showSearch && !showSort) return '';
   return `<div class="tools">
   ${showFilters ? `<div class="chips" role="group" aria-label="${esc(st.releases)}"><button class="chip" type="button" data-filter="all" aria-pressed="true">${esc(st.all)}</button>${pillars.map(k => `<button class="chip" type="button" data-filter="${k}" aria-pressed="false">${esc(st.pillarChip[k])}</button>`).join('')}</div>` : ''}
+  <div class="tools-r">
   ${showSearch ? `<label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span class="sr-only">${esc(st.search)}</span><input id="q" type="search" placeholder="${esc(st.search)}" autocomplete="off"></label>` : ''}
+  ${showAvail ? `<label class="tog"><input type="checkbox" id="onlyAvail"><span>${esc(st.tl.avail)}</span></label>` : ''}
+  ${showSort ? `<label class="sel"><span>${esc(st.tl.sort)}</span><select id="sortBy"><option value="featured">${esc(st.tl.featured)}</option><option value="price-asc">${esc(st.tl.priceAsc)}</option><option value="price-desc">${esc(st.tl.priceDesc)}</option><option value="az">${esc(st.tl.az)}</option></select></label>` : ''}
+  </div>
+  <p class="res-count" id="resCount" aria-live="polite"></p>
 </div>`;
 }
 
-function wall(l, list) {
+function wall(l, list, tools = false) {
   const st = S[l];
   const n = list.length;
-  return `${toolsHtml(l, list)}<div class="wall" data-wall data-count="${n > 2 ? 'many' : n}">${list.map((p, i) => tile(p, l, i)).join('')}</div>
+  return `${tools ? toolsHtml(l, list) : ''}<div class="wall" data-wall data-count="${n > 2 ? 'many' : n}">${list.map((p, i) => tile(p, l, i)).join('')}</div>
 <div class="noresults" id="noresults" hidden><h3>${esc(st.noResTitle)}</h3><p>${esc(st.noResText)}</p><p style="margin-top:20px"><button class="cta ghost" id="resetFilters" type="button">${esc(st.showAll)}</button></p></div>`;
 }
 
@@ -460,17 +589,29 @@ function emptyHtml(l) {
 
 const arrow = '<svg class="arr" viewBox="0 0 18 10" aria-hidden="true"><path d="M0 5h16M12 1l4 4-4 4"/></svg>';
 
-function buyBlock(p, l, id = 'buy') {
+function variantsHtml(p, l) {
+  const vs = variantsOf(p);
+  if (!vs.length) return '';
+  const st = S[l];
+  const sign = (d) => (d > 0 ? '+' : '−') + moneyAmt(p, l, Math.abs(d));
+  return `<fieldset class="co-var buy-var"><legend>${esc(p.gumroad.variantTitle || st.pd.version)}</legend>${vs.map((v, i) => `<label><input type="radio" name="variant-${esc(p.id)}" value="${esc(v.value)}" data-delta="${v.delta || 0}"${i === 0 ? ' checked' : ''}><span>${esc(v.label[l])}${v.delta ? ` <small>${esc(sign(v.delta))}</small>` : ''}</span></label>`).join('')}</fieldset>`;
+}
+
+function buyBlock(p, l, id = 'buy', withVariants = true) {
   const st = S[l], pd = st.pd;
   if (p.status === 'available') {
     const gr = !!p.gumroad;
     return `<div class="buy" id="${id}">
-  <div class="buy-row"><span class="price">${esc(money(p, l))}</span><a class="cta solid" href="${esc(gr ? U.checkout(p, l) : p.checkoutUrl)}" data-${gr ? 'step' : 'checkout'}="${esc(p.id)}"${gr ? '' : ' rel="noopener"'} aria-label="${esc(pd.checkoutAria(p.title[l]))}"><span data-l>${esc(st.purchase)}</span>${arrow}</a></div>
+  ${gr && withVariants ? variantsHtml(p, l) : ''}
+  <div class="buy-row">${priceHtml(p, l, true)}</div>
+  <div class="buy-btns"><a class="cta solid" href="${esc(gr ? directUrl(p) : p.checkoutUrl)}" data-${gr ? 'buy' : 'checkout'}="${esc(p.id)}"${gr ? '' : ' rel="noopener"'} aria-label="${esc(pd.checkoutAria(p.title[l]))}"><span data-l>${esc(gr ? pd.buy : st.purchase)}</span>${arrow}</a>${gr ? `<button class="cta ghost" type="button" data-add="${esc(p.id)}"><span data-l>${esc(pd.add)}</span></button>` : ''}</div>
+  ${p.pwyw ? `<p class="buy-note">${esc(pd.pwyw)}</p>` : ''}
   <p class="buy-note">${esc(gr ? pd.noteGumroad : pd.note(C.checkoutLabel))}</p>
   <p class="buy-note">${esc(C.delivery.summary[l])} <a class="tlink" href="${U.delivery(l)}">${esc(pd.deliveryLink)}</a></p>
 </div>`;
   }
   if (p.status === 'soon') return `<div class="buy" id="${id}"><p class="buy-state">${esc(pd.soon)}</p>${p.releaseDate ? `<p class="buy-note">${esc(pd.releaseDate)}: <b>${esc(dateFmt(p.releaseDate, l))}</b></p>` : ''}</div>`;
+  if (p.status === 'soldout') return `<div class="buy" id="${id}"><p class="buy-state">${esc(pd.soldout)}</p><p class="buy-note">${esc(pd.unavailableText)}</p><p><a class="cta ghost" href="${U.list(l)}"><span>${esc(pd.browse)}</span>${arrow}</a></p></div>`;
   return `<div class="buy" id="${id}"><p class="buy-state">${esc(pd.unavailable)}</p><p class="buy-note">${esc(pd.unavailableText)}</p><p><a class="cta ghost" href="${U.list(l)}"><span>${esc(pd.browse)}</span>${arrow}</a></p></div>`;
 }
 
@@ -506,11 +647,11 @@ function homePage(l) {
     sections += `<section class="sec" id="releases" aria-labelledby="fH"><div class="wrap">
   <div class="ft ft--text"><div class="rise"><p class="eyebrow">${esc(st.featured)} · ${esc(f.kind[l])}</p><h2 class="display" id="fH" style="margin-top:16px">${esc(f.title[l])}</h2></div>
   <div class="ft-body rise" style="--d:.1s"><p class="tag">${esc(f.tagline[l])}</p><p class="ov">${esc(f.overview[l][0])}</p>
-  <div class="ft-meta">${f.status === 'available' ? `<span class="price">${esc(money(f, l))}</span>` : ''}<span class="pill" data-status="${f.status}">${esc(st.status[f.status])}</span></div>
+  <div class="ft-meta">${f.status === 'available' ? priceHtml(f, l, false) : ''}<span class="pill" data-status="${f.status}">${esc(st.status[f.status])}</span></div>
   <p class="sh-cta" style="margin-top:0"><a class="cta${f.status === 'available' ? ' solid' : ''}" href="${U.product(f, l)}"><span>${esc(st.viewDetails)}</span>${arrow}</a></p></div></div></div></section>`;
     if (rest.length) {
       const shown = rest.slice(0, 6);
-      sections += `<section class="sec" style="padding-top:0" aria-labelledby="mH"><div class="wrap"><div class="sec-head"><h2 class="display wipe" id="mH">${esc(st.moreReleases)}</h2>${rest.length > shown.length ? `<a class="tlink" href="${U.list(l)}">${esc(st.allReleases)}</a>` : ''}</div>${wall(l, shown)}</div></section>`;
+      sections += `<section class="sec" style="padding-top:0" aria-labelledby="mH"><div class="wrap"><div class="sec-head"><h2 class="display wipe" id="mH">${esc(st.moreReleases)}</h2>${rest.length > shown.length ? `<a class="tlink" href="${U.list(l)}">${esc(st.allReleases)}</a>` : ''}</div>${wall(l, shown, false)}</div></section>`;
     }
   }
   const body = `<section class="sh-hero" aria-labelledby="h1" data-scene>
@@ -545,7 +686,7 @@ function listPage(l) {
   <ol class="crumbs" aria-label="Breadcrumb"><li><a href="${U.home(l)}">${esc(st.pd.crumbHome)}</a></li><li aria-current="page">${esc(st.pd.crumbList)}</li></ol>
   <p class="eyebrow">${esc(st.shop)}${n ? ' · ' + esc(n === 1 ? st.countOne : st.countMany(n)) : ''}</p>
   <h1 class="display wipe">${esc(st.releases)}</h1>
-  ${n ? wall(l, PRODUCTS) : ''}
+  ${n ? wall(l, PRODUCTS, true) : ''}
 </div></section>${n ? '' : emptyHtml(l)}`;
   return page({
     l, key: 'list', title: st.meta.listTitle, desc: st.meta.listDesc, canonical: U.list(l), alts: { en: U.list('en'), it: U.list('it') }, body,
@@ -558,13 +699,13 @@ function productPage(p, l) {
   const alt = (p.details || []);
   const others = PRODUCTS.filter(x => x !== p).slice(0, 4);
   const bar = p.status === 'available'
-    ? `<div class="pd-bar" id="pdBar"><span class="price">${esc(money(p, l))}</span><a class="cta solid" href="${esc(p.gumroad ? U.checkout(p, l) : p.checkoutUrl)}" data-${p.gumroad ? 'step' : 'checkout'}="${esc(p.id)}"${p.gumroad ? '' : ' rel="noopener"'} aria-label="${esc(pd.checkoutAria(p.title[l]))}"><span data-l>${esc(st.purchase)}</span>${arrow}</a></div>` : '';
-  const body = `<article class="pd" data-product="${esc(p.id)}"><div class="wrap">
+    ? `<div class="pd-bar" id="pdBar">${priceHtml(p, l, true)}<a class="cta solid" href="${esc(p.gumroad ? directUrl(p) : p.checkoutUrl)}" data-${p.gumroad ? 'buy' : 'checkout'}="${esc(p.id)}"${p.gumroad ? '' : ' rel="noopener"'} aria-label="${esc(pd.checkoutAria(p.title[l]))}"><span data-l>${esc(p.gumroad ? pd.buy : st.purchase)}</span>${arrow}</a></div>` : '';
+  const body = `<article class="pd" data-product="${esc(p.id)}"${p.gumroad ? ' data-gumroad="1"' : ''}><div class="wrap">
   <ol class="crumbs" aria-label="Breadcrumb"><li><a href="${U.home(l)}">${esc(pd.crumbHome)}</a></li><li><a href="${U.list(l)}">${esc(pd.crumbList)}</a></li><li aria-current="page">${esc(p.title[l])}</li></ol>
   <div class="pd-grid">
     <div class="pd-art"><figure>${artImg(p, l, { eager: true, sizes: '(max-width:900px) 90vw, 620px' })}</figure></div>
     <div class="pd-id">
-      <div class="pd-badges"><span class="eyebrow">${esc(st.pillars[p.pillar])} · ${esc(p.kind[l])}</span><span class="pill" data-status="${p.status}">${esc(st.status[p.status])}</span></div>
+      <div class="pd-badges"><span class="eyebrow">${esc(p.pillar === 'other' ? p.kind[l] : st.pillars[p.pillar] + ' · ' + p.kind[l])}</span><span class="pill" data-status="${p.status}">${esc(st.status[p.status])}</span></div>
       <h1 class="display">${esc(p.title[l])}</h1>
       <p class="tag">${esc(p.tagline[l])}</p>
       ${buyBlock(p, l)}
@@ -574,7 +715,7 @@ function productPage(p, l) {
     ${p.includes && p.includes[l].length ? `<section class="pd-sec" aria-labelledby="hIn"><h2 id="hIn">${esc(pd.includes)}</h2><ul class="inc">${p.includes[l].map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
     ${alt.length || p.releaseDate ? `<section class="pd-sec" aria-labelledby="hTe"><h2 id="hTe">${esc(pd.details)}</h2><dl class="spec">${alt.map(d => `<div><dt>${esc(d.k[l])}</dt><dd>${esc(d.v[l])}</dd></div>`).join('')}${p.releaseDate ? `<div><dt>${esc(pd.releaseDate)}</dt><dd>${esc(dateFmt(p.releaseDate, l))}</dd></div>` : ''}</dl></section>` : ''}
     ${p.credits && p.credits[l] && p.credits[l].length ? `<section class="pd-sec" aria-labelledby="hCr"><h2 id="hCr">${esc(pd.credits)}</h2><ul class="inc">${p.credits[l].map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
-    ${p.status === 'available' ? `<section class="pd-sec" aria-labelledby="hPu"><h2 id="hPu">${esc(pd.purchase)}</h2>${buyBlock(p, l, 'buy2').replace('class="buy"', 'class="buy" style="margin-top:0"')}</section>` : ''}
+    ${p.status === 'available' ? `<section class="pd-sec" aria-labelledby="hPu"><h2 id="hPu">${esc(pd.purchase)}</h2>${buyBlock(p, l, 'buy2', false).replace('class="buy"', 'class="buy" style="margin-top:0"')}</section>` : ''}
     ${p.production || others.length ? `<section class="pd-sec" aria-labelledby="hRe"><h2 id="hRe">${esc(pd.related)}</h2><div class="rel">${p.production ? `<a href="${mainUrl('productions', l).replace(/\/$/, '')}/${esc(p.production)}/"><span>${esc(pd.production)}</span><span aria-hidden="true">↗</span></a>` : ''}${others.map(o => `<a href="${U.product(o, l)}"><span>${esc(o.title[l])}</span><span aria-hidden="true">→</span></a>`).join('')}</div></section>` : ''}
     </div>
   </div>
@@ -584,7 +725,7 @@ function productPage(p, l) {
   const prod = {
     '@context': 'https://schema.org', '@type': 'Product', name: p.title[l], description: p.overview[l].join(' '), image: abs('/' + p.cover.src), sku: p.id,
     category: p.kind[l], brand: { '@type': 'Brand', name: 'ELDOVANT' }, inLanguage: l, url: abs(U.product(p, l)),
-    ...(p.status === 'available' && p.price ? { offers: { '@type': 'Offer', price: Number(p.price.amount).toFixed(2), priceCurrency: p.price.currency || C.currency, availability: 'https://schema.org/InStock', url: abs(U.product(p, l)) } } : {})
+    ...(p.status === 'available' && p.price ? { offers: { '@type': 'Offer', price: Number(priceInfo(p, true).amount).toFixed(2), priceCurrency: p.price.currency || C.currency, availability: 'https://schema.org/InStock', url: abs(U.product(p, l)) } } : {})
   };
   return page({
     l, key: 'product', title: `ELDOVANT Shop — ${p.title[l]}`, desc, canonical: U.product(p, l), alts: { en: U.product(p, 'en'), it: U.product(p, 'it') },
@@ -594,28 +735,48 @@ function productPage(p, l) {
 }
 
 
-function checkoutPage(p, l) {
-  const st = S[l], co = st.co, g = p.gumroad;
+function cartPage(l) {
+  const st = S[l], c = st.cart;
+  const body = `<section class="pg" data-cart-page><div class="wrap">
+  <ol class="crumbs" aria-label="Breadcrumb"><li><a href="${U.home(l)}">${esc(st.pd.crumbHome)}</a></li><li aria-current="page">${esc(c.crumb)}</li></ol>
+  <p class="eyebrow">${esc(st.shop)}</p>
+  <h1 class="display wipe">${esc(c.h1)}</h1>
+  <div class="cart-grid" id="cartFull" hidden>
+    <div class="cart-main"><h2 class="sr-only">${esc(c.itemsH)}</h2><ul class="lines" id="cartLines"></ul><p class="buy-note" id="cartNote" role="status" hidden></p></div>
+    <aside class="cart-sum" aria-label="${esc(c.summary)}">
+      <h2>${esc(c.summary)}</h2>
+      <dl class="sum-rows" id="cartTotals"></dl>
+      <p class="buy-note">${esc(c.totalNote)}</p>
+      <p class="co-act"><a class="cta solid" href="${U.checkout(l)}" id="cartGo"><span>${esc(c.cta)}</span>${arrow}</a></p>
+      <p><a class="tlink" href="${U.list(l)}">${esc(c.continue)}</a></p>
+    </aside>
+  </div>
+  <div class="cart-empty" id="cartEmpty">
+    <h2 class="display">${esc(c.emptyH)}</h2><p class="lead">${esc(c.emptyP)}</p>
+    <p class="co-act"><a class="cta" href="${U.list(l)}"><span>${esc(c.browse)}</span>${arrow}</a></p>
+    <noscript><p class="buy-note">${esc(c.noscript)}</p></noscript>
+  </div>
+</div></section>`;
+  return page({ l, key: 'cart', title: c.title, desc: c.desc, canonical: U.cart(l), alts: { en: U.cart('en'), it: U.cart('it') }, noindex: true, body, ld: [] });
+}
+
+function checkoutPage(l) {
+  const st = S[l], co = st.co;
+  const steps = co.steps.map((s2, i) => `<li${i === 0 ? ' aria-current="step"' : ''}><span>${esc(s2)}</span></li>`).join('');
+  const act = (inner) => `<p class="co-act">${inner}</p>`;
   const mode = (C.checkout && C.checkout.mode) === 'redirect' ? 'redirect' : 'overlay';
-  const direct = new URL(g.url); direct.searchParams.set('wanted', 'true');
-  const variants = g.variants || [];
-  const steps = co.steps.map((s, i) => `<li${i === 0 ? ' aria-current="step"' : ''}><span>${esc(s)}</span></li>`).join('');
-  const body = `<section class="pg co" data-co="${esc(p.id)}" data-gr="${esc(g.url)}" data-direct="${esc(direct.toString())}" data-mode="${mode}" data-state="review" data-order="${esc(U.order(l))}?status=success">
+  const body = `<section class="pg co" data-co-page data-mode="${mode}" data-order="${U.order(l)}" data-state="review">
 <div class="wrap">
-  <ol class="crumbs" aria-label="Breadcrumb"><li><a href="${U.home(l)}">${esc(st.pd.crumbHome)}</a></li><li><a href="${U.product(p, l)}">${esc(p.title[l])}</a></li><li aria-current="page">${esc(co.crumb)}</li></ol>
+  <ol class="crumbs" aria-label="Breadcrumb"><li><a href="${U.home(l)}">${esc(st.pd.crumbHome)}</a></li><li><a href="${U.cart(l)}">${esc(st.cart.crumb)}</a></li><li aria-current="page">${esc(co.crumb)}</li></ol>
   <p class="eyebrow">${esc(co.eyebrow)}</p>
   <h1 class="display">${esc(co.h1)}</h1>
   <div class="co-grid">
-    <aside class="co-sum" aria-label="${esc(co.summary)}">
-      <figure>${artImg(p, l, { eager: true, sizes: '(max-width:900px) 40vw, 220px' })}</figure>
-      <div class="co-sum-body">
-        <p class="eyebrow">${esc(p.kind[l])} · ${esc(co.digital)}</p>
-        <h2 class="display">${esc(p.title[l])}</h2>
-        ${variants.length ? `<fieldset class="co-var"><legend>${esc(co.variant)}</legend>${variants.map((v, i) => `<label><input type="radio" name="variant" value="${esc(v.value)}"${i === 0 ? ' checked' : ''}><span>${esc(v.label[l])}</span></label>`).join('')}</fieldset>` : ''}
-        ${p.includes && p.includes[l].length ? `<p class="co-inc-h">${esc(co.included)}</p><ul class="inc">${p.includes[l].slice(0, 5).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-        <div class="co-total"><span>${esc(co.total)}</span><span class="price">${esc(money(p, l))}</span></div>
-        <p class="buy-note">${esc(co.totalNote)}</p>
-      </div>
+    <aside class="co-sum2" aria-label="${esc(co.summary)}">
+      <h2>${esc(co.summary)}</h2>
+      <ul class="lines lines--ro" id="coLines"></ul>
+      <dl class="sum-rows" id="coTotals"></dl>
+      <p class="buy-note">${esc(co.totalNote)}</p>
+      <p><a class="tlink" href="${U.cart(l)}">${esc(co.edit)}</a></p>
     </aside>
     <div class="co-main">
       <ol class="co-steps" aria-label="${esc(co.h1)}">${steps}</ol>
@@ -623,28 +784,30 @@ function checkoutPage(p, l) {
         <h2 class="display">${esc(co.review.h)}</h2>
         <p class="lead">${esc(co.review.p)}</p>
         <p class="buy-note">${esc(co.review.mail)}</p>
+        <p class="buy-note" id="coMulti" hidden>${esc(co.review.multi)}</p>
+        <p class="buy-note" id="coCur" hidden>${esc(co.review.multiCur)}</p>
+        <p class="co-next" id="coNext" hidden></p>
         <p class="buy-note">${esc(C.delivery.summary[l])} <a class="tlink" href="${U.delivery(l)}">${esc(st.pd.deliveryLink)}</a></p>
-        <p class="co-act"><button class="cta solid" id="coPay" type="button"><span data-l>${esc(co.review.cta)}</span>${arrow}</button><a class="tlink" href="${U.product(p, l)}">${esc(co.review.back)}</a></p>
+        ${act(`<button class="cta solid" id="coPay" type="button"><span data-l>${esc(co.review.cta)}</span>${arrow}</button><a class="tlink" href="${U.cart(l)}">${esc(co.review.back)}</a>`)}
         <p class="buy-note co-third">${esc(co.review.third)}</p>
-        <noscript><p class="buy-note">${esc(co.noscript)} <a class="tlink" href="${esc(direct.toString())}" rel="noopener">Gumroad</a></p></noscript>
+        <noscript><p class="buy-note">${esc(co.noscript)}</p></noscript>
       </div>
       <div class="co-view" data-view="opening" tabindex="-1" hidden role="status"><h2 class="display">${esc(co.opening.h)}</h2><p class="lead">${esc(co.opening.p)}</p><div class="co-bar" aria-hidden="true"><i></i></div></div>
       <div class="co-view" data-view="paying" tabindex="-1" hidden><h2 class="display">${esc(co.paying.h)}</h2><p class="lead">${esc(co.paying.p)}</p>
-        <p class="co-act"><a class="cta solid" href="${U.order(l)}?status=success" id="coDone"><span>${esc(co.paying.done)}</span>${arrow}</a><button class="tlink" type="button" data-back>${esc(co.paying.cancel)}</button></p></div>
+        ${act(`<button class="cta solid" type="button" id="coDone" data-l-done="${esc(co.paying.done)}" data-l-last="${esc(co.paying.doneLast)}"><span>${esc(co.paying.done)}</span>${arrow}</button><button class="tlink" type="button" data-back>${esc(co.paying.cancel)}</button>`)}</div>
       <div class="co-view" data-view="blocked" tabindex="-1" hidden role="alert"><h2 class="display">${esc(co.blocked.h)}</h2><p class="lead">${esc(co.blocked.p)}</p>
-        <p class="co-act"><a class="cta solid" href="${esc(direct.toString())}" rel="noopener" data-direct><span>${esc(co.blocked.cta)}</span>${arrow}</a><button class="tlink" type="button" data-retry>${esc(co.blocked.retry)}</button></p></div>
+        ${act(`<a class="cta solid" href="#" rel="noopener" data-direct><span>${esc(co.blocked.cta)}</span>${arrow}</a><button class="tlink" type="button" data-retry>${esc(co.blocked.retry)}</button>`)}</div>
       <div class="co-view" data-view="slow" tabindex="-1" hidden role="status"><h2 class="display">${esc(co.slow.h)}</h2><p class="lead">${esc(co.slow.p)}</p>
-        <p class="co-act"><a class="cta solid" href="${esc(direct.toString())}" rel="noopener" data-direct><span>${esc(co.blocked.cta)}</span>${arrow}</a><button class="tlink" type="button" data-retry>${esc(co.blocked.retry)}</button></p></div>
+        ${act(`<a class="cta solid" href="#" rel="noopener" data-direct><span>${esc(co.blocked.cta)}</span>${arrow}</a><button class="tlink" type="button" data-retry>${esc(co.blocked.retry)}</button>`)}</div>
       <div class="co-view" data-view="offline" tabindex="-1" hidden role="alert"><h2 class="display">${esc(co.offline.h)}</h2><p class="lead">${esc(co.offline.p)}</p>
-        <p class="co-act"><button class="cta" type="button" data-retry><span>${esc(co.offline.retry)}</span>${arrow}</button></p></div>
+        ${act(`<button class="cta" type="button" data-retry><span>${esc(co.offline.retry)}</span>${arrow}</button>`)}</div>
+      <div class="co-view" data-view="empty" tabindex="-1" hidden><h2 class="display">${esc(co.empty.h)}</h2><p class="lead">${esc(co.empty.p)}</p>
+        ${act(`<a class="cta" href="${U.list(l)}"><span>${esc(co.empty.cta)}</span>${arrow}</a>`)}</div>
     </div>
   </div>
 </div>
 </section>`;
-  return page({
-    l, key: 'checkout', title: co.title(p.title[l]), desc: co.desc, canonical: U.checkout(p, l),
-    alts: { en: U.checkout(p, 'en'), it: U.checkout(p, 'it') }, noindex: true, body, ld: []
-  });
+  return page({ l, key: 'checkout', title: co.title, desc: co.desc, canonical: U.checkout(l), alts: { en: U.checkout('en'), it: U.checkout('it') }, noindex: true, body, ld: [] });
 }
 
 function deliveryPage(l, mode) {
@@ -669,6 +832,7 @@ function deliveryPage(l, mode) {
   <h1 class="display wipe">${esc(order ? dl.h1Order : dl.h1)}</h1>
   <p class="lead">${esc(order ? dl.leadOrder : dl.lead)}</p>
   <div class="state-banner" id="orderState" role="status" hidden><h2></h2><p></p><div class="row"><a class="tlink" href="${U.list(l)}">${esc(dl.browse)}</a><a class="tlink" href="mailto:${esc(support)}">${esc(dl.write)}</a></div></div>
+  ${order ? `<section class="order-card" id="orderCard" aria-labelledby="oiH" hidden><h2 id="oiH">${esc(dl.yourItems)}</h2><ul class="lines lines--ro" id="orderLines"></ul><dl class="sum-rows" id="orderTotals"></dl><p class="buy-note" id="orderNote">${esc(dl.yourItemsNote)}</p><p class="co-act"><a class="cta" href="${U.list(l)}"><span>${esc(dl.continue)}</span>${arrow}</a></p></section>` : ''}
   <div class="od-grid">
     <ol class="steps">${steps.map(s => `<li><div><b>${esc(s[0])}</b><span>${esc(s[1])}</span></div></li>`).join('')}</ol>
     <div class="faq"><h2 class="sr-only">${esc(dl.faqH)}</h2>${faq.map(f => `<details><summary>${esc(f[0])}</summary><p>${fill(f[1])}</p></details>`).join('')}</div>
@@ -820,10 +984,26 @@ function generate() {
     add(U.list(l).slice(1) + 'index.html', listPage(l), true, { en: U.list('en'), it: U.list('it') });
     add(U.delivery(l).slice(1) + 'index.html', deliveryPage(l, 'delivery'), true, { en: U.delivery('en'), it: U.delivery('it') });
     add(U.order(l).slice(1) + 'index.html', deliveryPage(l, 'order'), false, null);
+    add(U.cart(l).slice(1) + 'index.html', cartPage(l), false, null);
+    add(U.checkout(l).slice(1) + 'index.html', checkoutPage(l), false, null);
     PRODUCTS.forEach(p => add(U.product(p, l).slice(1) + 'index.html', productPage(p, l), true, { en: U.product(p, 'en'), it: U.product(p, 'it') }));
-    PRODUCTS.filter(p => p.gumroad && p.status === 'available').forEach(p => add(U.checkout(p, l).slice(1) + 'index.html', checkoutPage(p, l), false, null));
   });
   return out;
+}
+
+/* The cart reads this file: it is how prices, covers and availability stay current without rebuilding the cart pages. */
+function catalogJson() {
+  return JSON.stringify({
+    v: 1, currency: C.currency,
+    products: PRODUCTS.map(p => ({
+      id: p.id, status: p.status, pillar: p.pillar,
+      url: { en: U.product(p, 'en'), it: U.product(p, 'it') },
+      title: p.title, kind: p.kind,
+      cover: { src: '/' + p.cover.src, width: p.cover.width, height: p.cover.height, alt: p.cover.alt },
+      price: p.price ? { amount: p.price.amount, currency: p.price.currency || C.currency, pwyw: !!p.pwyw } : null,
+      gumroad: p.gumroad ? { url: p.gumroad.url, variantTitle: p.gumroad.variantTitle || '', variants: variantsOf(p).map(v => ({ value: v.value, label: v.label, delta: v.delta || 0 })) } : null
+    }))
+  });
 }
 
 function sitemap(list) {
@@ -923,6 +1103,7 @@ copyStatic();
 cleanGenerated(list);
 list.forEach(x => write(x.path, x.html));
 write('sitemap.xml', sitemap(list));
+write('catalog.json', catalogJson() + '\n');
 write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
 if (!fs.existsSync(path.join(OUT, 'CNAME'))) write('CNAME', new URL(SITE).hostname);
 console.log(`Built ${list.length} pages (${PRODUCTS.length} product${PRODUCTS.length === 1 ? '' : 's'}) → ${OUT}`);

@@ -18,15 +18,42 @@ window.ELDOVANT_SHOP = {
     currency: 'EUR',
 
     /* Sections appear only when the catalogue is large enough to need them. */
-    thresholds: { filters: 6, search: 12 },
+    thresholds: { filters: 3, search: 4, sort: 3 },
 
     /* Support & legal. Legal pages live on the main site. */
     support: 'contact@eldovant.com',
     refundPolicyUrl: { en: '', it: '' },     // leave empty until a real refund policy exists
 
-    /* Checkout. ELDOVANT does not run its own payment system: each product opens the hosted
-       checkout of whatever provider you choose, via its own `checkoutUrl`. */
+    /* Checkout. ELDOVANT does not run its own payment system: browsing, cart, order summary and
+       confirmation are ELDOVANT pages; only the payment itself happens in Gumroad's own window. */
     checkout: { mode: 'overlay' },            // 'overlay' (Gumroad window over the page) | 'redirect'
+
+    /* Gumroad → shop. Products are synced automatically (tools/sync-gumroad.mjs, every 6 hours) into
+       gumroad-products.json. Gumroad has no "category" field, so categories come from the product TAGS
+       you set on Gumroad: a tag listed below puts the product in that category / kind.
+       Tags are compared ignoring case and accents. Edit freely; add your own words. */
+    gumroad: {
+      taxonomy: {
+        pillars: {
+          'motion-pictures': ['film', 'films', 'cinema', 'motion pictures', 'motion picture', 'short film', 'cortometraggio', 'series', 'serie', 'screenplay', 'sceneggiatura', 'behind the scenes'],
+          'music':           ['music', 'musica', 'soundtrack', 'colonna sonora', 'score', 'theme', 'tema', 'album', 'single', 'singolo', 'audio', 'sample pack', 'stems']
+        },
+        defaultPillar: 'other',                // products with none of the tags above
+        kinds: [                               // first match wins; otherwise the category name is shown
+          { tags: ['soundtrack', 'colonna sonora'],        en: 'Soundtrack',      it: 'Colonna sonora' },
+          { tags: ['score'],                                en: 'Original score',  it: 'Partitura originale' },
+          { tags: ['album'],                                en: 'Album',           it: 'Album' },
+          { tags: ['single', 'singolo'],                    en: 'Single',          it: 'Singolo' },
+          { tags: ['theme', 'tema'],                        en: 'Theme',           it: 'Tema' },
+          { tags: ['sample pack', 'stems'],                 en: 'Sample pack',     it: 'Sample pack' },
+          { tags: ['short film', 'cortometraggio'],         en: 'Short film',      it: 'Cortometraggio' },
+          { tags: ['series', 'serie'],                      en: 'Series',          it: 'Serie' },
+          { tags: ['screenplay', 'sceneggiatura'],          en: 'Screenplay',      it: 'Sceneggiatura' },
+          { tags: ['behind the scenes'],                    en: 'Behind the scenes', it: 'Dietro le quinte' },
+          { tags: ['film', 'films', 'cinema'],              en: 'Film',            it: 'Film' }
+        ]
+      }
+    },
     checkoutLabel: '',                        // optional provider name, e.g. 'Stripe' — shown as "Secure checkout by …"
 
     /* What happens after payment. Edit to match the provider you actually use. */
@@ -80,5 +107,31 @@ window.ELDOVANT_SHOP = {
        credits: { en: ['…'], it: ['…'] }       // optional
      }
      ---------------------------------------------------------------------- */
-  products: []
+  products: [],
+
+  /* ----------------------------------------------------------------------
+     OVERRIDES — optional. Everything comes from Gumroad automatically; use this only to improve
+     or translate ONE product. The key is the Gumroad permalink (the last part of its URL,
+     e.g. https://you.gumroad.com/l/permalink). Any field of the product model above can be set;
+     only the fields you write replace the Gumroad ones. Examples:
+
+     overrides: {
+       'permalink': {
+         featured: true,
+         pillar: 'music',
+         kind: { en: 'Soundtrack', it: 'Colonna sonora' },
+         title: { en: 'English title', it: 'Titolo italiano' },
+         tagline: { en: '…', it: '…' },
+         overview: { en: ['…'], it: ['…'] },
+         preview: { type: 'audio', src: 'assets/products/preview.mp3', label: { en: '…', it: '…' } },
+         production: 'if-i-forget-you',
+         hidden: true                          // keep it on Gumroad but off the shop
+       }
+     }
+
+     Writing text in ONE place instead: in the Gumroad description, start the Italian part with a line
+     containing only [IT] and the English part with a line containing only [EN]. Text before the first
+     marker is shared. Without markers the same text appears in both languages.
+     ---------------------------------------------------------------------- */
+  overrides: {}
 };

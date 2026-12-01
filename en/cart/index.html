@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ELDOVANT Shop — Cart</title>
+<meta name="description" content="Your ELDOVANT cart.">
+<meta name="robots" content="noindex,follow">
+<!-- build:seo:start -->
+<link rel="canonical" href="https://shop.eldovant.com/en/cart/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ELDOVANT Shop">
+<meta property="og:title" content="ELDOVANT Shop — Cart">
+<meta property="og:description" content="Your ELDOVANT cart.">
+<meta property="og:url" content="https://shop.eldovant.com/en/cart/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="it_IT">
+<meta property="og:image" content="https://shop.eldovant.com/assets/og-brand.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ELDOVANT Shop — Cart">
+<meta name="twitter:description" content="Your ELDOVANT cart.">
+<meta name="twitter:image" content="https://shop.eldovant.com/assets/og-brand.jpg">
+<!-- build:seo:end -->
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#070605" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e5e2d9" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/favicon.ico" sizes="48x48 96x96 144x144">
+<link rel="icon" type="image/png" href="/favicon-48x48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">
+<link rel="icon" type="image/png" href="/favicon.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+<link rel="preload" href="/assets/fonts/CormorantGaramond-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/InstrumentSans-400.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+/* Runs before first paint: theme, motion preference, opening state. */
+(function(){
+  var d=document.documentElement; d.classList.add('js');
+  var t=null; try{t=localStorage.getItem('eld-theme')}catch(e){}
+  if(t!=='light'&&t!=='dark'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark'}
+  d.setAttribute('data-theme',t);
+  var rm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches; if(rm)d.classList.add('rm');
+  var seen=false; try{seen=sessionStorage.getItem('eld-open-shop')==='1'}catch(e){}
+  try{var lx=JSON.parse(sessionStorage.getItem('eld-lx')||'null'); sessionStorage.removeItem('eld-lx');
+    if(lx&&!rm&&Date.now()-lx.t<8000&&lx.to===location.pathname.replace(/index\.html$/,'')){d.classList.add('lx-in','lx-arrive');seen=true}}catch(e){}
+  
+})();
+</script>
+<link rel="stylesheet" href="/shop.css">
+</head>
+<body data-page="cart">
+<a class="skip" href="#main">Skip to content</a>
+<header class="hdr always" id="hdr">
+  <a class="brand" href="/en/" aria-label="ELDOVANT Shop — home"><img class="brand-e dk" src="/assets/brand/brand-e-dk.webp" alt="" width="200" height="215"><img class="brand-e lt" src="/assets/brand/brand-e-lt.webp" alt="" width="200" height="215"><img class="brand-w dk" src="/assets/brand/brand-w-dk.webp" alt="ELDOVANT" width="1070" height="117"><img class="brand-w lt" src="/assets/brand/brand-w-lt.webp" alt="ELDOVANT" width="1070" height="117"></a>
+  <div class="hdr-mid"><span class="where">Shop</span><a class="back" href="https://www.eldovant.com/en/"><span aria-hidden="true">←</span> eldovant.com</a></div>
+  <div class="hdr-ctl">
+    <button class="ibtn" id="btnTheme" type="button" aria-label="Switch to light mode"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+    <a class="ibtn cartbtn" id="btnCart" href="/en/cart/" aria-label="Open cart" data-aria="Open cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span class="cart-n" id="cartN" hidden>0</span></a>
+    <span class="lswitch"><a id="btnLang" href="/it/carrello/" aria-label="Passa alla versione italiana" hreflang="it" lang="it" rel="alternate">IT</a></span>
+    <button class="mbtn" id="btnMenu" type="button" aria-haspopup="dialog" aria-controls="menu">Menu<i aria-hidden="true"></i></button>
+  </div>
+  <div class="hdr-line" aria-hidden="true"><i id="prog"></i></div>
+</header>
+<dialog class="menu" id="menu" aria-label="Shop menu">
+  <div class="menu-in">
+    <div class="menu-top">
+      <a class="brand" href="/en/" aria-label="ELDOVANT Shop — home"><img class="brand-e dk" src="/assets/brand/brand-e-dk.webp" alt="" width="200" height="215"><img class="brand-e lt" src="/assets/brand/brand-e-lt.webp" alt="" width="200" height="215"><img class="brand-w dk" src="/assets/brand/brand-w-dk.webp" alt="ELDOVANT" width="1070" height="117"><img class="brand-w lt" src="/assets/brand/brand-w-lt.webp" alt="ELDOVANT" width="1070" height="117"></a>
+      <button class="mbtn" id="menuClose" type="button">Close<i aria-hidden="true"></i></button>
+    </div>
+    <div class="menu-body">
+      <nav aria-label="Shop"><ul class="menu-main">
+        <li><a href="/en/">Shop</a></li>
+        <li><a href="/en/products/">Releases</a></li>
+        <li><a href="/en/cart/" aria-current="page">Cart</a></li>
+        <li><a href="/en/delivery/">Delivery &amp; support</a></li>
+        <li><a href="https://www.eldovant.com/en/">eldovant.com <small>Main site ↗</small></a></li>
+      </ul></nav>
+      <nav class="menu-side" aria-label="On eldovant.com">
+        <h2>On eldovant.com</h2>
+        <ul><li><a href="https://www.eldovant.com/en/productions/"><span>Productions</span><span aria-hidden="true">↗</span></a></li><li><a href="https://www.eldovant.com/en/studio/"><span>The Studio</span><span aria-hidden="true">↗</span></a></li><li><a href="https://www.eldovant.com/en/contact/"><span>Contact</span><span aria-hidden="true">↗</span></a></li></ul>
+      </nav>
+    </div>
+    <div class="menu-foot"><span>Original Motion Pictures &amp; Music</span><span><a href="https://www.eldovant.com/en/privacy-policy/">Privacy Policy</a><a href="https://www.eldovant.com/en/terms-of-service/">Terms of Service</a></span></div>
+  </div>
+</dialog>
+<dialog class="drawer" id="cartDrawer" aria-label="Your cart">
+  <div class="drawer-in">
+    <div class="drawer-top"><h2 class="display">Your cart</h2><button class="mbtn" id="drawerClose" type="button">Close<i aria-hidden="true"></i></button></div>
+    <div class="drawer-body">
+      <ul class="lines" id="drawerLines"></ul>
+      <div class="drawer-empty" id="drawerEmpty"><p>Your cart is empty.</p><p><a class="tlink" href="/en/products/">Browse the releases</a></p></div>
+    </div>
+    <div class="drawer-foot" id="drawerFoot" hidden>
+      <dl class="sum-rows" id="drawerTotals"></dl>
+      <a class="cta solid" href="/en/checkout/" id="drawerGo"><span>Review order</span><svg class="arr" viewBox="0 0 18 10" aria-hidden="true"><path d="M0 5h16M12 1l4 4-4 4"/></svg></a>
+      <a class="tlink" href="/en/cart/">View cart</a>
+    </div>
+  </div>
+</dialog>
+<main id="main">
+<section class="pg" data-cart-page><div class="wrap">
+  <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/en/">Shop</a></li><li aria-current="page">Cart</li></ol>
+  <p class="eyebrow">Shop</p>
+  <h1 class="display wipe">Your cart</h1>
+  <div class="cart-grid" id="cartFull" hidden>
+    <div class="cart-main"><h2 class="sr-only">Releases in your cart</h2><ul class="lines" id="cartLines"></ul><p class="buy-note" id="cartNote" role="status" hidden></p></div>
+    <aside class="cart-sum" aria-label="Order summary">
+      <h2>Order summary</h2>
+      <dl class="sum-rows" id="cartTotals"></dl>
+      <p class="buy-note">Taxes, if any, and the final amount are confirmed on the payment screen.</p>
+      <p class="co-act"><a class="cta solid" href="/en/checkout/" id="cartGo"><span>Review order</span><svg class="arr" viewBox="0 0 18 10" aria-hidden="true"><path d="M0 5h16M12 1l4 4-4 4"/></svg></a></p>
+      <p><a class="tlink" href="/en/products/">Continue shopping</a></p>
+    </aside>
+  </div>
+  <div class="cart-empty" id="cartEmpty">
+    <h2 class="display">Your cart is empty.</h2><p class="lead">Choose a release and it will wait here until you are ready to pay.</p>
+    <p class="co-act"><a class="cta" href="/en/products/"><span>Browse the releases</span><svg class="arr" viewBox="0 0 18 10" aria-hidden="true"><path d="M0 5h16M12 1l4 4-4 4"/></svg></a></p>
+    <noscript><p class="buy-note">The cart needs JavaScript. You can still buy a release directly from its page.</p></noscript>
+  </div>
+</div></section>
+</main>
+
+<footer class="credits" id="credits">
+  <img class="mark dk" src="/assets/brand/brand-e-dk.webp" alt="" width="200" height="215"><img class="mark lt" src="/assets/brand/brand-e-lt.webp" alt="" width="200" height="215">
+  <p class="cap">Original Motion Pictures &amp; Music</p>
+  <dl class="roll">
+    <dt>Navigate</dt><dd><a href="/en/">Shop</a><a href="/en/products/">Releases</a><a href="/en/delivery/">Delivery &amp; support</a></dd>
+    <dt>ELDOVANT</dt><dd><a href="https://www.eldovant.com/en/">eldovant.com</a><a href="https://www.eldovant.com/en/productions/">Productions</a><a href="https://www.eldovant.com/en/studio/">The Studio</a><a href="https://www.eldovant.com/en/contact/">Contact</a></dd>
+    <dt>Channels</dt><dd><a href="https://www.youtube.com/@eldovant" target="_blank" rel="noopener noreferrer" aria-label="ELDOVANT on YouTube">YouTube</a><a href="https://www.instagram.com/eldovant" target="_blank" rel="noopener noreferrer" aria-label="ELDOVANT on Instagram">Instagram</a><a href="https://www.tiktok.com/@eldovant" target="_blank" rel="noopener noreferrer" aria-label="ELDOVANT on TikTok">TikTok</a><a href="https://www.facebook.com/eldovant" target="_blank" rel="noopener noreferrer" aria-label="ELDOVANT on Facebook">Facebook</a><a href="https://x.com/eldovant" target="_blank" rel="noopener noreferrer" aria-label="ELDOVANT on X">X</a></dd>
+    <dt>Legal</dt><dd><a href="https://www.eldovant.com/en/privacy-policy/">Privacy Policy</a><a href="https://www.eldovant.com/en/cookie-policy/">Cookie Policy</a><a href="https://www.eldovant.com/en/terms-of-service/">Terms of Service</a></dd>
+  </dl>
+  <div class="fine"><span>Every ELDOVANT release in this shop is digital.</span><span>© <span id="year">2026</span> ELDOVANT. All rights reserved.</span></div>
+</footer>
+<script type="application/json" id="eld-i18n">{"added":"“{t}” added to your cart.","already":"“{t}” is already in your cart.","removed":"“{t}” removed.","undo":"Undo","remove":"Remove","removeAria":"Remove “{t}” from your cart","items1":"1 item","itemsN":"{n} items","subtotal":"Subtotal","total":"Total","from":"From {p}","soldout":"Sold out","unavailable":"No longer available","dropped":"Some releases are no longer available and were taken out of your cart.","loadFail":"The catalogue could not be loaded. Check your connection and reload the page.","version":"Version","done":"Completed","pwyw":"You choose the price in the payment window.","results1":"1 release","resultsN":"{n} releases","cartAria":"Cart, {n} in your cart","fromWord":"From","viewCart":"View cart","digital":"Digital release","orderNone":"Your receipt and access details are in the email Gumroad sent after payment."}</script>
+<script src="/shop.js" defer></script>
+</body>
+</html>

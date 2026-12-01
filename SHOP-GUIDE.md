@@ -25,38 +25,42 @@ Raccoglie tutte le uscite ELDOVANT (solo prodotti digitali), in inglese e italia
 SEO: canonical su ogni pagina, hreflang `en` / `it` reciproci + `x-default` sulla root, sitemap con alternative, JSON-LD (Organization, WebSite, BreadcrumbList, ItemList, Product). La pagina `/en/order/` / `/it/ordine/` è `noindex`.
 Il localStorage non è condiviso tra `www.eldovant.com` e `shop.eldovant.com`: per questo i link dal sito principale portano già alla lingua giusta (`/en/` o `/it/`).
 
-## 3. Aggiungere la prima uscita
+## 3. Catalogo: arriva da Gumroad, da solo
 
-Tutto passa da **`shop-data.js`** (nella sezione `products`, c'è il modello da copiare).
+Non ricrei più i prodotti a mano. Il workflow **Sync Gumroad catalogue** (ogni 6 ore, oppure Actions → *Sync Gumroad catalogue* → *Run workflow* per l'aggiornamento immediato) legge dall'API ufficiale di Gumroad i prodotti **pubblicati** del tuo account, copia le copertine nel sito, ricostruisce tutte le pagine e fa il commit.
 
-1. Metti le immagini in `assets/products/` (copertina nel suo formato reale — niente ritagli forzati — e, opzionale, `og` 1200×630).
-2. Compila il blocco prodotto con **testi EN e IT** (il build si ferma se ne manca uno).
-3. `status: 'available'` richiede `price` e `checkoutUrl` (https). Con `'soon'` la pagina esiste ma l'acquisto è disattivato; con `'unavailable'` mostra uno stato dedicato.
-4. Fai push su `main`: la GitHub Action ricostruisce pagine, SEO e sitemap (circa 1 minuto). In locale: `node tools/build.mjs --check`.
-5. **Rimuovere** un prodotto: cancellalo da `products` → la sua pagina sparisce e mostra la 404 dello Shop.
+**Configurazione una tantum**
+1. Gumroad → Settings → Advanced → *Applications* → crea un'applicazione → *Generate access token*.
+2. GitHub → repository → Settings → Secrets and variables → Actions → *New repository secret* → nome `GUMROAD_ACCESS_TOKEN`, valore = il token. (Non va mai scritto in un file né in chat.)
+3. Settings → Actions → General → Workflow permissions → *Read and write*.
+4. Lancia il workflow la prima volta a mano. Il riepilogo della run elenca prodotti nuovi/aggiornati/rimossi, quelli non mostrati e cosa sistemare su Gumroad.
 
-Filtri per categoria e ricerca compaiono da soli solo quando servono (`thresholds` in `config`: 6 e 12 uscite). Con 1–2 uscite il catalogo resta curato e grande, mai "vuoto".
+**Cosa viene letto (API Gumroad `GET /v2/products`)**: nome, descrizione, prezzo e valuta, copertina, tag, versioni (con differenza di prezzo), "paga quanto vuoi", dettagli del file, pubblicato/non pubblicato, esaurito (se imposti un limite di vendite), link di acquisto. Un prodotto non pubblicato non compare; uno rimosso o depubblicato sparisce al sync successivo.
+**Cosa Gumroad non fornisce**: categorie (usiamo i **tag**, vedi `config.gumroad.taxonomy` in `shop-data.js`), testi in italiano, immagini multiple, membership/abbonamenti (non mostrati). Vendite e incassi non vengono mai scritti nel repository.
 
-## 4. Pagamento e consegna con Gumroad (checkout ELDOVANT)
+**Testi EN/IT scritti su Gumroad**: nella descrizione metti una riga con solo `[IT]` prima del testo italiano e una con solo `[EN]` prima di quello inglese (il testo prima del primo marcatore vale per entrambe). Senza marcatori lo stesso testo appare in entrambe le lingue. Il primo paragrafo breve diventa il sottotitolo; le righe elenco diventano "Cosa include"; solo testo semplice, nessun HTML esterno entra nelle pagine.
+**Correzioni su un singolo prodotto**: `overrides` in `shop-data.js` (chiave = permalink Gumroad): titolo, sottotitolo, categoria, anteprima, `featured`, `hidden`.
+**Prodotti non su Gumroad** (es. "in arrivo"): restano in `products` come prima.
+**Sicurezza del sync**: errore API o token scaduto → la run si ferma e non cambia nulla; account vuoto mentre lo shop aveva prodotti → rifiuta (serve `--allow-empty` a mano). Se per 60 giorni il repository non ha alcuna attività GitHub può sospendere i workflow pianificati (si riattiva con un clic nella scheda Actions).
 
-Gumroad resta **l'unico sistema che incassa, calcola le tasse, consegna il file e invia la ricevuta**. Lo Shop aggiunge solo una pagina ELDOVANT *prima* del pagamento (`/en/checkout/<prodotto>/`, `/it/pagamento/<prodotto>/`): immagine, nome, versione, prezzo, cosa è incluso, come arriva il file, poi il pulsante che apre la finestra di pagamento Gumroad **sopra la pagina**, con transizione, stati di caricamento/lentezza/blocco/offline e un link di riserva.
+## 4. Carrello, riepilogo, pagamento e conferma
 
-**Cosa è tecnicamente possibile (e cosa no)**
-- Gumroad non ha un'API per creare un pagamento né un modulo carta incorporabile: carta ed email si inseriscono **nella finestra Gumroad** (una sola volta). ELDOVANT non vede, non salva, non inoltra dati di pagamento. Non esistono workaround supportati: non ne ho usati.
-- Prezzo, versione/variante e quantità si passano a Gumroad tramite parametri URL ufficiali; il totale definitivo (tasse incluse) lo mostra Gumroad.
-- Gumroad non notifica il sito a pagamento concluso: la pagina di conferma ELDOVANT si raggiunge dal link che metti nel testo ricevuta Gumroad o dal pulsante "Ho completato l'acquisto". Ricevuta e download restano di Gumroad: nessuna duplicazione.
-- Ho verificato le funzioni sul codice open source di Gumroad, non sulla documentazione ufficiale (non raggiungibile da qui): **fai un acquisto di prova reale** prima di lanciare.
+Tutta l'esperienza è su shop.eldovant.com: catalogo (ricerca, categorie, ordinamento, "solo disponibili"), scheda prodotto con versioni e prezzo che si aggiorna, **carrello** (icona nell'header con contatore, pannello laterale e pagina `/en/cart/` `/it/carrello/`, salvato nel browser), **riepilogo ordine** (`/en/checkout/` `/it/pagamento/`) e **conferma** (`/en/order/` `/it/ordine/`). Prezzi, copertine e disponibilità del carrello si leggono sempre da `/catalog.json`: se cambi un prezzo su Gumroad il carrello si adegua al sync successivo; un prodotto tolto viene tolto anche dal carrello, con avviso.
 
-**Cosa fare**
-1. Su Gumroad crea il prodotto (con file, prezzo, eventuali versioni). Copia l'URL del prodotto (`https://tuonome.gumroad.com/l/permalink`).
-2. In `shop-data.js`, nel prodotto, aggiungi `gumroad: { url: 'https://tuonome.gumroad.com/l/permalink', variants: [ { id: 'Standard', label: {en:'Standard', it:'Standard'} } ] }` (le `variants` sono opzionali; `id` = nome esatto della versione su Gumroad). Lascia `price` e `status:'available'`. Il pulsante "Acquista" porterà alla pagina checkout ELDOVANT.
-3. In Gumroad, nel testo della ricevuta (custom receipt text) aggiungi: `Torna a ELDOVANT: https://shop.eldovant.com/it/ordine/?status=success` (EN: `/en/order/?status=success`).
-4. Modalità: `config.checkout.mode` = `'overlay'` (default, finestra sopra la pagina) oppure `'redirect'` (si va alla pagina Gumroad). Se la finestra è bloccata, offline o lenta, compare comunque il link diretto.
-5. Prodotti con solo `checkoutUrl` (senza `gumroad`) continuano ad aprire direttamente il provider.
+**Gumroad interviene solo per il pagamento.** Dal riepilogo, "Continua al pagamento" apre la finestra Gumroad *sopra* la pagina (con velo, stati di caricamento/lentezza/blocco/offline e link di riserva).
 
-**Privacy**: lo script `gumroad.js` viene caricato **solo quando l'utente preme "Continua al pagamento"**, non prima. Aggiorna Informativa privacy/cookie del sito principale citando Gumroad come fornitore di pagamento e consegna.
+**Limiti tecnici di Gumroad (dalla documentazione ufficiale)**
+- Non esiste un carrello multi-prodotto via URL né un'API per creare un pagamento: ogni uscita si paga **nella sua finestra, una dopo l'altra**; il carrello ricorda a che punto sei. Con un solo prodotto è un solo passaggio.
+- Carta ed email si inseriscono **nella finestra Gumroad**; ELDOVANT non vede né salva alcun dato di pagamento.
+- Gumroad non avvisa il sito a pagamento concluso e non documenta un redirect automatico: finito il pagamento l'utente preme "Ho completato l'acquisto" e arriva alla conferma ELDOVANT; in più, nella **ricevuta Gumroad** metti il link di ritorno (sotto) per chi chiude la finestra o torna dopo. Chiunque apra la pagina di conferma non ottiene nulla: file e ricevuta arrivano sempre da Gumroad.
+- Un avviso automatico server-to-server (Gumroad "Ping") richiederebbe un piccolo servizio esterno: non possibile su GitHub Pages, eventuale step successivo.
 
-Altro: in `config.delivery` modifichi il testo "cosa succede dopo il pagamento"; `config.refundPolicyUrl` resta vuota finché non esiste una vera politica di rimborso.
+**Su Gumroad, per ogni prodotto**: nel testo della ricevuta (custom receipt) aggiungi `Grazie! Torna a ELDOVANT: https://shop.eldovant.com/it/ordine/?status=success&p=<permalink>` (EN: `/en/order/…`). Il riepilogo di ogni sync stampa la riga pronta per ogni prodotto che ne è privo. Con `p=` la conferma mostra il prodotto acquistato.
+**Modalità** `config.checkout.mode`: `'overlay'` (finestra sopra la pagina) oppure `'redirect'` (si va su Gumroad).
+**Privacy**: `gumroad.js` si carica **solo** quando l'utente preme "Continua al pagamento". Il carrello usa il localStorage del browser (nessun cookie, nessun server). Aggiorna Informativa privacy/cookie citando Gumroad come fornitore di pagamento e consegna.
+**Prova obbligatoria**: fai un acquisto di prova reale (prodotto a 0 € o con codice sconto 100%) prima di lanciare: la finestra Gumroad non è testabile da qui.
+
+Altro: `config.delivery` = testo "cosa succede dopo il pagamento"; `config.refundPolicyUrl` resta vuota finché non esiste una vera politica di rimborso.
 
 ## 5. Cose da fare prima di vendere (non le ho inventate io)
 
@@ -65,11 +69,13 @@ Altro: in `config.delivery` modifichi il testo "cosa succede dopo il pagamento";
 
 ## 6. Eventi per l'analisi (opzionali, senza provider)
 
-Lo Shop emette l'evento DOM `eld:shop` (e `dataLayer.push` se presente): `view_product`, `select_product`, `begin_checkout`, `checkout_blocked`, `language_change`, `theme_change`, `filter_use`, `search`, `preview_play`, `order_status`. Nessuno script di terzi è caricato.
+Lo Shop emette l'evento DOM `eld:shop` (e `dataLayer.push` se presente): `view_product`, `select_product`, `add_to_cart`, `remove_from_cart`, `open_cart`, `sort_use`, `order_complete`, `begin_checkout`, `checkout_blocked`, `language_change`, `theme_change`, `filter_use`, `search`, `preview_play`, `order_status`. Nessuno script di terzi è caricato.
 
 ## 7. Struttura del repository
 
-    shop-data.js         ← l'unico file da modificare
+    shop-data.js         ← impostazioni (tag→categorie, testi consegna, overrides)
+    gumroad-products.json ← catalogo sincronizzato (generato, non modificarlo)
+    tools/sync-gumroad.mjs  lettura dei prodotti da Gumroad
     shop.css / shop.js   design system e comportamento (stessi di eldovant.com)
     tools/build.mjs      build a zero dipendenze (+ --check: link, hreflang, canonical, sitemap)
     assets/              font (self-hosted), loghi originali, prodotti

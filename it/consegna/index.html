@@ -53,13 +53,14 @@
 </script>
 <link rel="stylesheet" href="/shop.css">
 </head>
-<body>
+<body data-page="delivery">
 <a class="skip" href="#main">Vai al contenuto</a>
 <header class="hdr always" id="hdr">
   <a class="brand" href="/it/" aria-label="ELDOVANT Shop — home"><img class="brand-e dk" src="/assets/brand/brand-e-dk.webp" alt="" width="200" height="215"><img class="brand-e lt" src="/assets/brand/brand-e-lt.webp" alt="" width="200" height="215"><img class="brand-w dk" src="/assets/brand/brand-w-dk.webp" alt="ELDOVANT" width="1070" height="117"><img class="brand-w lt" src="/assets/brand/brand-w-lt.webp" alt="ELDOVANT" width="1070" height="117"></a>
   <div class="hdr-mid"><span class="where">Shop</span><a class="back" href="https://www.eldovant.com/it/"><span aria-hidden="true">←</span> eldovant.com</a></div>
   <div class="hdr-ctl">
     <button class="ibtn" id="btnTheme" type="button" aria-label="Passa alla modalità chiara"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+    <a class="ibtn cartbtn" id="btnCart" href="/it/carrello/" aria-label="Apri il carrello" data-aria="Apri il carrello"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span class="cart-n" id="cartN" hidden>0</span></a>
     <span class="lswitch"><a id="btnLang" href="/en/delivery/" aria-label="Switch to the English version" hreflang="en" lang="en" rel="alternate">EN</a></span>
     <button class="mbtn" id="btnMenu" type="button" aria-haspopup="dialog" aria-controls="menu">Menu<i aria-hidden="true"></i></button>
   </div>
@@ -75,6 +76,7 @@
       <nav aria-label="Shop"><ul class="menu-main">
         <li><a href="/it/">Shop</a></li>
         <li><a href="/it/prodotti/">Uscite</a></li>
+        <li><a href="/it/carrello/">Carrello</a></li>
         <li><a href="/it/consegna/" aria-current="page">Consegna e assistenza</a></li>
         <li><a href="https://www.eldovant.com/it/">eldovant.com <small>Sito principale ↗</small></a></li>
       </ul></nav>
@@ -86,6 +88,20 @@
     <div class="menu-foot"><span>Original Motion Pictures &amp; Music</span><span><a href="https://www.eldovant.com/it/informativa-privacy/">Informativa privacy</a><a href="https://www.eldovant.com/it/termini-di-servizio/">Termini di servizio</a></span></div>
   </div>
 </dialog>
+<dialog class="drawer" id="cartDrawer" aria-label="Il tuo carrello">
+  <div class="drawer-in">
+    <div class="drawer-top"><h2 class="display">Il tuo carrello</h2><button class="mbtn" id="drawerClose" type="button">Chiudi<i aria-hidden="true"></i></button></div>
+    <div class="drawer-body">
+      <ul class="lines" id="drawerLines"></ul>
+      <div class="drawer-empty" id="drawerEmpty"><p>Il carrello è vuoto.</p><p><a class="tlink" href="/it/prodotti/">Sfoglia le uscite</a></p></div>
+    </div>
+    <div class="drawer-foot" id="drawerFoot" hidden>
+      <dl class="sum-rows" id="drawerTotals"></dl>
+      <a class="cta solid" href="/it/pagamento/" id="drawerGo"><span>Controlla l’ordine</span><svg class="arr" viewBox="0 0 18 10" aria-hidden="true"><path d="M0 5h16M12 1l4 4-4 4"/></svg></a>
+      <a class="tlink" href="/it/carrello/">Vai al carrello</a>
+    </div>
+  </div>
+</dialog>
 <main id="main">
 <section class="pg"><div class="wrap">
   <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/it/">Shop</a></li><li aria-current="page">Consegna e assistenza</li></ol>
@@ -93,6 +109,7 @@
   <h1 class="display wipe">Consegna e assistenza</h1>
   <p class="lead">Le uscite ELDOVANT sono digitali. Qui trovi come ricevere i tuoi file e a chi scrivere se qualcosa non torna.</p>
   <div class="state-banner" id="orderState" role="status" hidden><h2></h2><p></p><div class="row"><a class="tlink" href="/it/prodotti/">Sfoglia le uscite</a><a class="tlink" href="mailto:contact@eldovant.com">Scrivi all’assistenza</a></div></div>
+  
   <div class="od-grid">
     <ol class="steps"><li><div><b>Scegli un’uscita</b><span>Ogni pagina indica cosa è incluso e in quale formato, prima del pagamento.</span></div></li><li><div><b>Completa il pagamento</b><span>Paghi sulla pagina di checkout aperta dall’uscita. Questo sito non ti chiede mai i dati della carta.</span></div></li><li><div><b>Ricevi l’accesso</b><span>Dopo il pagamento, conferma e dettagli di accesso vengono inviati all’indirizzo email usato al checkout.</span></div></li></ol>
     <div class="faq"><h2 class="sr-only">Domande</h2><details><summary>Non ho ricevuto nulla.</summary><p>Se non arriva nulla entro pochi minuti, controlla la cartella spam, poi scrivici indicando l’email che hai usato. <a class="tlink" href="mailto:contact@eldovant.com">contact@eldovant.com</a></p></details><details><summary>Posso riavere i miei file?</summary><p>Conserva la conferma: è il riferimento del tuo acquisto. Se non riesci più a raggiungere i file, scrivi a <a class="tlink" href="mailto:contact@eldovant.com">contact@eldovant.com</a> indicando l’indirizzo email usato all’acquisto.</p></details><details><summary>Che formati riceverò?</summary><p>Ogni pagina indica il formato esatto e i dettagli tecnici.</p></details><details><summary>Rimborsi e domande su un acquisto</summary><p>Per qualsiasi domanda su un acquisto, scrivi a <a class="tlink" href="mailto:contact@eldovant.com">contact@eldovant.com</a>.</p></details><details><summary>Privacy</summary><p>Leggi come vengono trattati i dati personali nell’<a class="tlink" href="https://www.eldovant.com/it/informativa-privacy/">Informativa privacy</a>.</p></details></div>
@@ -112,6 +129,7 @@
   </dl>
   <div class="fine"><span>Ogni uscita ELDOVANT in questo shop è digitale.</span><span>© <span id="year">2026</span> ELDOVANT. Tutti i diritti riservati.</span></div>
 </footer>
+<script type="application/json" id="eld-i18n">{"added":"«{t}» aggiunto al carrello.","already":"«{t}» è già nel carrello.","removed":"«{t}» rimosso.","undo":"Annulla","remove":"Rimuovi","removeAria":"Rimuovi «{t}» dal carrello","items1":"1 articolo","itemsN":"{n} articoli","subtotal":"Subtotale","total":"Totale","from":"Da {p}","soldout":"Esaurito","unavailable":"Non più disponibile","dropped":"Alcune uscite non sono più disponibili e sono state tolte dal carrello.","loadFail":"Impossibile caricare il catalogo. Controlla la connessione e ricarica la pagina.","version":"Versione","done":"Completato","pwyw":"Scegli il prezzo nella finestra di pagamento.","results1":"1 uscita","resultsN":"{n} uscite","cartAria":"Carrello, {n} nel carrello","fromWord":"Da","viewCart":"Vai al carrello","digital":"Uscita digitale","orderNone":"Ricevuta e dettagli di accesso sono nell’email che Gumroad ha inviato dopo il pagamento."}</script>
 <script src="/shop.js" defer></script>
 </body>
 </html>

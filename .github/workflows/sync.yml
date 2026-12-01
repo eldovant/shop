@@ -1,0 +1,39 @@
+name: Sync Gumroad catalogue
+
+# Every 6 hours (and on demand: Actions → "Sync Gumroad catalogue" → Run workflow) the shop reads the products
+# published on your Gumroad account, copies their covers, rebuilds every page and commits the result.
+# If Gumroad or the token fails, the run stops BEFORE changing anything: the shop keeps showing the last good catalogue.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: eldovant-shop-build
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Read products from Gumroad
+        env:
+          GUMROAD_ACCESS_TOKEN: ${{ secrets.GUMROAD_ACCESS_TOKEN }}
+        run: node tools/sync-gumroad.mjs
+      - name: Validate
+        run: node tools/build.mjs --check
+      - name: Build
+        run: node tools/build.mjs
+      - name: Commit changes
+        run: |
+          git config user.name  "eldovant-build"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing to commit."; else git commit -m "sync: Gumroad catalogue and rebuilt pages"; git push; fi
